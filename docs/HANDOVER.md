@@ -378,3 +378,137 @@ supply that, so the pilot report must say so.
 suite and a high failure rate per PR.
 - Freeze its split before looking at any failure.
 - Then build step 3 (baselines) on dev.
+
+## Session 2026-12-20 (cont.): D-011 built and committed; sympy listing in progress
+**Commit status:** every step above is committed, even where an entry
+says "uncommitted": 5a `19bc790`, 5b + D-007 `0b19fee`, step 6
+`5bcab7b`, step 7 `d168a32`, step 8 `b120834`, D-011 `3eead21`.
+
+**Built in D-011 (commit 3eead21; details in DECISIONS.md "As built"):**
+- `mergeguard/repos.py`: one `Repo` per upstream (fork, Python, rootdir,
+  rootdir marker, setups, `split_before_replay`).
+  - rich's values are unchanged, and a test pins them, including all
+    three setup commits.
+  - Dispatcher, harvester, parser and labeller take `--repo`.
+  - Dispatch and artifact URLs are allowlisted for known forks only.
+- **The report plugin is xdist-safe:** only the controller records.
+  - The "bug" was overstated: tests passed before the fix, because the
+    controller's write came last.
+  - The fix works by construction. A new test checks the cause, and
+    every plugin test also runs as a real `pytest -n 2`.
+- **Dispatcher:** `require_frozen_split` refuses `plan`/`send` for sympy
+  until every listed PR is in `eval_split`. Smoke picks come from dev PRs
+  only.
+- **Migration 006 (schema v6):** rebuilds `test_runs` to allow installer
+  `pip`.
+  - The runner gained a rebuild mode: foreign keys off, then
+    `foreign_key_check` must be empty before the commit.
+  - A deferred-FK attempt failed first.
+  - Backup: `data/raw/backup/mergeguard-v5-2026-12-20.sqlite`.
+  - A copy of the real database was migrated first. 205 runs, 188,071
+    results and 27 labels came out identical.
+- **`run_commit.sh`** reads validated per-repo settings. rich's defaults
+  are unchanged.
+- **sympy workflow and constraints:** `replay/sympy/` (25 pins, Python
+  3.14, `-n auto --timeout 60`, 3,600 s suite limit, 90-minute job).
+- **PR lister:** a `--created-from/--created-to` window, which stops
+  paging at the first older PR.
+- **Labeller:** `--freeze-only`, and changed-file matching when the
+  rootdir is the repo root.
+- **Tests:** 264 pass. An 18-mutation check caught 18. The first pass
+  missed 3, each a real gap, now covered.
+- **Fork:** sympy setup s1 is deployed to `sahilsamant01/sympy` at
+  `2f49353` (tag `mergeguard-s1`). sympy's own workflows were removed in
+  that commit.
+
+**sympy status (checked read-only in the database, 2026-12-20T17:02Z):**
+
+| Step | Status |
+|---|---|
+| Fork and setup s1 deployed | Done (`2f49353`) |
+| PR listing, closed PRs targeting `master`, created 2026-01-01 to 2026-10-31 | **IN PROGRESS** (see below) |
+| Frozen split (`--freeze-only`) | Not done: 0 sympy rows in `eval_split` |
+| 12-commit smoke run | Not done: 0 sympy dispatches |
+| Full replay | Not done; needs a separate approval with the smoke run's measured cost |
+
+**About the listing:**
+- It is running as
+  `uv run python -m mergeguard.pr_lister --repo sympy/sympy --created-from 2026-01-01 --created-to 2026-10-31`.
+  It was started from another session at about 16:11Z, and its log goes
+  to that session's scratchpad.
+- So far it has stored 915 PRs, 3,426 PR-commit rows (3,200 distinct
+  commits, 293 distinct bases) and 15,563 changed-file rows.
+- It pages newest first and has reached PRs created on 2026-02-25. Search
+  counted 1,148 PRs in the window, so it isn't finished.
+- **Don't freeze the split until the listing has finished.**
+  `freeze_split` assigns every PR in the database once. PRs listed later
+  would be missing from the split, and `compute` and
+  `require_frozen_split` would refuse them.
+- Results of a sympy test run haven't been looked at, because none
+  exist, so the D-010 contamination rule still holds for sympy.
+
+**Docs:**
+- `docs/EXPLAINER.md` (not committed yet) teaches the whole project for
+  interviews.
+- Its section 10 lists 13 places where the docs are unclear or
+  inconsistent. Examples: THREAT.md is still marked DRAFT, DATA.md's
+  title says v2, D-001/D-005 have no forward pointers, and the
+  slow-tests filter for sympy isn't recorded.
+
+**Waiting on the user:**
+1. Let the sympy listing finish, and check its summary output (PRs seen,
+   kept, skipped by reason, network calls).
+2. Write docs/LEARNING.md, which is still empty.
+
+**Next:**
+1. When the listing has finished, run
+   `python -m mergeguard.labeller --repo sympy/sympy --freeze-only` and
+   record the dev and held-out counts and `frozen_at` here.
+2. Run `dispatcher plan --repo sympy/sympy --smoke 12`, then `send` after
+   approval.
+3. Harvest, parse and measure install success, suite time, the xdist
+   rerun path and duration spread. Report the projected runner-hours.
+
+## Session 2026-12-20 (cont.): D-011 built; sympy listed, split frozen, smoke run done (uncommitted after 3eead21)
+**Listing (window 2026-01-01 to 2026-10-31):**
+- 1,151 PRs kept (468 merged), 4,385 PR commits, 366 distinct bases.
+- Skipped: 465 after the window, 5 too many files, 1 other target branch.
+- 5,253 API calls.
+
+**Split:**
+- Frozen 2026-12-20T17:15:26Z, **before any sympy replay**.
+- 805 dev PRs (to 2026-08-09) and 346 held-out (from 2026-08-09).
+- Distinct commits: 2,948 dev, 1,105 held-out.
+
+**Smoke run 50655431433 (setup s1, fork commit 2f49353):** 12 commits from
+7 unmerged dev PRs, plus bases.
+- All 12 jobs succeeded and were harvested; the parser loaded 12, rejected 0.
+- **Install:** pip into the frozen constraints worked on all 12, with
+  0 errors or warnings in install.log; Python 3.14.
+- **Suite:** about 14,090 tests per commit; 1,053 skipped (slow tests
+  excluded, as sympy's CI does).
+  - Pytest wall time: 436–795 s, median about 560 s.
+  - Whole job: 461–829 s, mean about 609 s.
+- **xdist reruns work:**
+  - 1 commit had a failure, and the rerun under `-n auto` reran exactly
+    that test (144 s, mostly collection).
+  - 0 flaky observations.
+- **Labels:** 1 PR-induced failure, a regression in PR #30200 (dev). One
+  failing commit in 8 PR commits is far too small a sample to estimate the
+  yield.
+
+**Full-replay cost if approved:**
+- 4,347 commits still needed, at about 609 s each, comes to **about 735
+  runner-hours**.
+- About 37 hours of wall time at GitHub's 20 concurrent jobs.
+- Standard runners are free for public repos.
+
+**Honest outlook for the 99% claim:**
+- Held-out has 1,105 commits. At rich's yield (4.8%) that's about 53 failing
+  held-out commits, a best-possible bound of about 94%.
+- 300 would need a yield of 27% or more.
+- So sympy will likely support a strong *time-saved* result, with an honest
+  recall bound below 99%, not the 99% claim itself.
+
+**Next:** your decision on the full replay, and HANDOVER/LEARNING/quizzes
+still open.
