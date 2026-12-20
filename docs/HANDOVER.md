@@ -93,14 +93,60 @@ Step 2 was committed in cbe08a4.
   - commits run from 2026-02-08 to 2026-11-07;
   - 243 network calls; a second run made 0.
 
-**Not committed yet:** step 3.
+Step 3 was committed in 4cde8e7.
+
+**Pilot step 4 DONE (replay workflow):**
+- THREAT.md section 1 is written.
+- D-005 is accepted: JSONL from our own plugin instead of JUnit XML.
+- Files in `replay/`:
+  - `mergeguard-replay.yml`;
+  - `run_commit.sh` (installs with uv or Poetry depending on the commit's
+    lockfile, then pytest with a rerun of failures);
+  - `mergeguard_report.py`.
+- Tests:
+  - 4 plugin tests using pytester;
+  - 7 script-validation tests, including injection attempts;
+  - 56 passing in total;
+  - both plugin mutations were caught.
+- **Fork changes (made with gh, as the user approved):**
+  - disabled rich's 5 active workflows in sahilsamant01/rich;
+  - pushed fork commit 4df5b6d, which adds
+    `.github/workflows/mergeguard-replay.yml` and `.mergeguard/`;
+  - the push triggered 0 runs.
+- **Trial:** run 50636469655 (2 commits), both successful in about 25
+  seconds per job. Artifacts are in `data/raw/replay/trial-50636469655/`.
+  - **Poetry-era commit** 1568912d (PR #3972): Poetry 2.5.3, pytest 7.4.4,
+    939 passed and 25 skipped. The plugin's counts match pytest's summary
+    exactly.
+  - **uv-era commit** 364ce24a (PR #4253): uv 0.14.0, pytest 9.2.0,
+    956 passed and 25 skipped. Exact match again.
+  - Python 3.12.16 on ubuntu24. 955 tests are shared between the two
+    commits.
+
+**Findings to act on:**
+- **rich's suite is very fast:** about 6–8 seconds of pytest time, about
+  10 seconds wall time. That's fine for measuring failure rates and the
+  pipeline, but "% of test time saved" on a 10-second suite won't
+  impress. The headline result needs a slower suite (pydantic, then
+  pandas-sized), which was already in the week 1 recommendation.
+- **Node IDs are relative to `tests/`** (rich has `tests/pytest.ini`).
+  Mapping them back to repo paths is needed before any "tests near
+  changed files" selector. Plan it in step 7.
+
+**Not verified live yet:**
+- the rerun path (neither trial commit had failures);
+- the `install_error` path;
+- the fallback fetch through `refs/pull/N/head`.
+
+The first step-5 batch should include known-failing or unmerged commits.
+
+**Not committed yet:** step 4.
 
 **Waiting on the user:**
-1. Approve committing step 3.
+1. Approve committing step 4.
 2. Answer the open quizzes.
 3. Write docs/LEARNING.md.
 
-**Next step:** pilot step 4, the `replay.yml` workflow for the fork.
-That's where untrusted PR code runs, so the plan must cover THREAT.md
-first. The run count to plan for is 228 head commits + 21 bases = 249
-full runs, plus reruns of failures.
+**Next step:** pilot step 5, the dispatcher. It sends the 249 SHAs
+(228 heads + 21 bases) in batches, records the run IDs, and must not
+dispatch the same SHA twice. Explain it and get approval first.

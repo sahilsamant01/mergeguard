@@ -19,3 +19,14 @@
   machine and Docker isn't installed. Option D gives the same data with
   stronger isolation. May revisit for quick local debugging of a single
   commit.
+
+## Replay results format (D-005, 2026-12-20)
+- **JUnit XML (`--junitxml`).** Rejected because:
+  - It records class name plus test name, which can't be reliably mapped
+    back to pytest node IDs.
+  - Parsing XML from untrusted code adds entity-expansion attacks.
+
+  Replaced by our own roughly 30-line plugin that writes JSONL.
+- **pytest-reportlog / pytest-json-report plugins.** Rejected because they
+  are extra third-party dependencies injected into each commit's
+  environment, and they cover more than we need.

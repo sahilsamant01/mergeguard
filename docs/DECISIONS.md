@@ -132,3 +132,45 @@ Probe facts about rich:
 - Force-pushed commits are lost.
 - A renamed file's old path is not stored (schema v1).
 - A merge of a non-main branch into the PR would be read as a base move.
+
+## D-005: Replay workflow design, with JSONL results from our own pytest plugin
+Date: 2026-12-20. Status: ACCEPTED (pilot step 4 approved by the user; Claude
+runs the `gh` commands).
+
+**Context:**
+- 226 of 228 PR commits sit on Poetry-era bases; only the newest use uv.
+- Running a commit's install and tests executes untrusted PR code (see
+  THREAT.md, section 1).
+
+**Decision:**
+- **Workflow:** a `workflow_dispatch` workflow on the fork's default
+  branch, one job per commit:
+  - `ubuntu-24.04` with Python 3.12;
+  - `timeout-minutes: 20`, `max-parallel: 20`, `fail-fast: false`;
+  - `permissions: contents: read`;
+  - every action pinned to a full commit SHA:
+    - checkout v7.0.1 at 3d3c42e5;
+    - setup-python v7.1.0 at 6d4fd22b;
+    - setup-uv v10.4.2 at 36300bab, with caching off;
+    - upload-artifact v7.0.2 at cf430e03.
+- **Installers,** detected per commit in the same way rich's own CI did it:
+  - `uv.lock` means `uv sync --locked` (uv 0.14.0);
+  - otherwise `poetry.lock` means `poetry install` (Poetry 2.5.3, pinned);
+  - otherwise the run is recorded as `install_error`.
+- **Tests:** `pytest tests` (no coverage), 600-second limit. Failures are
+  rerun once, restricted to exactly those test IDs.
+- **Results** are written as JSONL by `mergeguard_report.py`, our own
+  pytest plugin: one `{nodeid, outcome, duration_s}` object per line, plus
+  a `meta.json` file.
+
+**Why JSONL instead of the planned JUnit XML:**
+- JUnit stores class name plus test name, which can't be reliably mapped
+  back to pytest node IDs. The labelling view joins head and base on exact
+  node IDs.
+- Parsing XML from untrusted code adds attacks such as entity expansion.
+
+**Consequences:**
+- About 30 lines of our own code run inside the PR's environment, using
+  long-stable pytest hooks.
+- `defusedxml` is no longer needed.
+- We test one cell of rich's test matrix (Python × OS), not all of them.

@@ -75,3 +75,25 @@ environment.
 - **Tests that are absent at base are counted as PR-induced** when they
   fail at the head. The draft rule ("passed at base") would have ignored
   failing new tests.
+
+## Replay artifacts (pilot step 4, decision D-005)
+Each replay job uploads one artifact, `replay-<sha>`, containing:
+
+| File | Contents |
+|---|---|
+| `meta.json` | `sha`, `pr_number` (0 for base commits), `fetch_ok`, `installer` (`uv`, `poetry` or `none`), `attempt1` and `attempt2` (`{status, exit_code, wall_seconds, scope}`, or null), `python`, `os`, `uv_version`, `poetry_version`, `gha_run_id` |
+| `results-attempt1.jsonl` | One line per test: `{"nodeid", "outcome", "duration_s"}` |
+| `results-attempt2.jsonl` | Same format, for the rerun of attempt-1 failures. Present only if there were any. |
+| `failed-attempt1.txt` | The node IDs that were rerun |
+| `install.log`, `pytest-attempt{1,2}.log` | Raw logs, for debugging only |
+
+**All of it is written by untrusted PR code's environment.** Step 7 parses it
+under THREAT.md T7: expected file names only, size caps, and strict schema
+checks.
+
+**Node IDs are relative to pytest's root directory, not the repo root.**
+rich has `tests/pytest.ini`, so its IDs look like `test_align.py::test_x`,
+not `tests/test_align.py::test_x`. That's consistent across commits, so the
+head/base join is unaffected. A selector that compares tests with
+`changed_files.path` must map IDs back to repo paths (to be planned in
+step 7).
