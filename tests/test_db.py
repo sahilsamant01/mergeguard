@@ -390,3 +390,22 @@ def test_test_runs_rejects_bad_provenance(conn, col, bad):
     seed_pr(conn)
     with pytest.raises(sqlite3.IntegrityError):
         add_provenance_run(conn, **{col: bad})
+
+
+# --- schema v5: frozen evaluation split (D-010) -----------------------------------------
+
+
+def test_eval_split_rows_can_be_added_but_never_changed_or_removed(conn):
+    seed_pr(conn)
+    conn.execute("INSERT INTO eval_split VALUES (1, 7, 'dev', '2026-12-20T00:00:00Z')")
+    with pytest.raises(sqlite3.IntegrityError, match="frozen"):
+        conn.execute("UPDATE eval_split SET split = 'heldout'")
+    with pytest.raises(sqlite3.IntegrityError, match="frozen"):
+        conn.execute("DELETE FROM eval_split")
+
+
+@pytest.mark.parametrize("row", [(1, 7, 'test', 't'), (1, 99, 'dev', 't')], ids=["bad split", "unknown PR"])
+def test_eval_split_rejects_bad_rows(conn, row):
+    seed_pr(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO eval_split VALUES (?, ?, ?, ?)", row)

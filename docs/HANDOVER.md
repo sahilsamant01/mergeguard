@@ -340,3 +340,41 @@ supply that, so the pilot report must say so.
 - Decide the counting unit: test case, test function, or (PR, test).
 - Decide how intermediate commits count.
 - Plan it first.
+
+## Session 2026-12-20 (cont.): pilot step 8 DONE (uncommitted)
+**Built (D-010 accepted, with corrections):**
+- `mergeguard/labeller.py` and migration 005 (`eval_split`, frozen by
+  triggers).
+- 223 tests pass in total.
+- A 14-mutation check caught all 14. My first version of one mutation
+  was rigged; it was replaced by an honest one and a new test.
+
+**Report:** `docs/reports/pilot-rich.md`, generated from the database.
+
+**Headline numbers:**
+- 98 PRs split 68 dev / 30 held-out; 227 of 228 PR commits labelable.
+- Failing commits: 7 dev / 4 held-out / 11 in all.
+- Failing PRs: 2 dev / 3 held-out.
+- Failing cases: 15 dev / 12 held-out.
+- 25 regressions, 2 new tests, 0 flaky observations.
+- Yield: 4.8% of commits, 5.1% of PRs.
+- Best possible held-out lower bound on recall is 25% (commits). A 99%
+  claim needs about 20,600 commits like rich's, about 212 runner-hours.
+- Dev only: 14 of 15 failing cases are in a file the commit changed.
+- rich's suite takes about 7 s per commit, so nothing to save on time.
+
+**Corrections to the plan (in D-010):**
+- The held-out set *does* contain failures; I had wrongly said 0.
+- **Held-out contamination:** I saw those failures in steps 6–7 before
+  freezing. From now on, selector design may use only dev data.
+- The projection must divide by the held-out fraction.
+
+**The pilot's conclusion:**
+- The pipeline works end to end.
+- rich can't support the claim, because it has too few failures and too
+  fast a suite.
+
+**Next (needs a decision):** pick the headline repo, which needs a slow
+suite and a high failure rate per PR.
+- Freeze its split before looking at any failure.
+- Then build step 3 (baselines) on dev.

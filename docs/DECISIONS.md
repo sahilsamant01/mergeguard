@@ -450,3 +450,96 @@ Date: 2026-12-20. Status: ACCEPTED (pilot step 5a approved by the user).
   - attempt 2 can't be an `install_error`.
 - **Write-once key:** a commit counts as loaded once any `test_runs` row
   exists for (repo, sha, setup).
+
+## D-010 (ACCEPTED 2026-12-20, built in pilot step 8; see corrections below): Labels, counting units, a frozen held-out split, and the rich pilot report
+**Context (measured 2026-12-20):**
+- 227 of 228 PR-commit rows can be labelled (head ok and base ok); the
+  one exception is the PR #4251 install error.
+- The `pr_induced_failure` view finds 27 failing test cases: 25
+  regressions that passed at base, plus 2 new tests absent at base. They
+  fall in 11 head commits across 5 PRs, and 6 of those commits come from
+  PR #4076 alone.
+- All 5 failing PRs were created between 2026-02-18 and 2026-05-26. The
+  98 PRs span 2026-02-08 to 2026-11-07.
+- The suite takes 5–9 s per commit (mean 6.8 s).
+
+**Decision:**
+1. **Counting units.** The safety claim is about whether CI would have
+   gone red, so:
+   - **Primary unit: a failing commit,** a head commit with at least one
+     PR-induced failure. A selector "catches" it if it selects at least
+     one of that commit's failing tests.
+   - **Also reported:** failing test cases (commit, node ID), and failing
+     PRs.
+   - Every count is reported in all three units, because the 99% target
+     means very different things in each.
+   - **Rule of three:** with n caught out of n, the 95% lower bound on
+     recall is about 1 − 3/n. It is reported per unit.
+2. **Intermediate commits count, but statistics cluster by PR.**
+   - Each commit is a point where CI could run, so each one counts.
+   - Commits of one PR are not independent (#4076 is 6 of 11), so the
+     report always shows the PR-level count beside them.
+   - Any split is by PR, never by commit. Commits of one PR on both sides
+     would be leakage.
+3. **Freeze the held-out split now, before any selector exists
+   (migration 005, table `eval_split`):**
+   - PRs ordered by `created_at`; the newest 30% are `heldout`, the rest
+     `dev`;
+   - `frozen_at` is recorded, and a split is never edited, only added for
+     new repos;
+   - for rich, the held-out set has **0 failing PRs**, so held-out recall
+     is undefined. The report says this plainly instead of moving the
+     line.
+4. **Labeller (`mergeguard/labeller.py`).**
+   - Builds on the existing views; computes coverage, the counts in each
+     unit, regression vs new test, flaky observations, and the yield.
+   - **Yield:** failing commits per 100 labelable commits, and failing
+     PRs per 100 PRs.
+   - **Projection:** how many commits and PRs of this kind would give
+     about 300 failing units, with runner time at the measured speed.
+   - Changed-files statistics (for example, is the failing test in a
+     changed file?) are **computed on `dev` only**, so the held-out set
+     stays unseen until the baselines are scored.
+5. **Pilot report.**
+   - Written by the labeller to `docs/reports/pilot-rich.md`, from the
+     database only, with every number traceable to a query.
+   - Ends with a recommendation on the next repo, with a slower suite and
+     more failures.
+
+**Why not:**
+- **Test case as the primary unit:** PR #4146 alone gives 8 cases from
+  one bug. Case-level recall rewards catching the same bug many times.
+- **Head-of-PR only (dropping intermediate commits):** throws away 6 of
+  11 failing commits, and CI does run on pushed intermediate states.
+- **A random split:** leaks the future into the past. Time order is what
+  deployment looks like.
+- **A split chosen to put failures in held-out:** that's choosing the
+  test set to fit the result.
+
+**Corrections after building (2026-12-20):**
+1. **The claim "for rich the held-out set has 0 failing PRs" was wrong.**
+   - I inferred it from the failing PRs' creation dates without checking
+     where the 30% cut-off falls.
+   - The frozen split puts **4 failing commits in 3 PRs** in held-out, and
+     7 commits in 2 PRs in dev.
+   - The split itself was computed by the code and is unchanged.
+2. **Held-out contamination (disclosed, not fixable after the fact).**
+   - The held-out failures (PRs #4133, #4142, #4146, their commits and
+     test names) were seen in steps 6–7, before the split existed. They
+     are also named in HANDOVER and bug 001.
+   - No selector existed then, so nothing was tuned on them.
+   - **Rule from now on:** selector design decisions may use only `dev`,
+     and the rich held-out result must carry this caveat.
+   - For the next repo, freeze the split *before* looking at any failures.
+3. **The projection now counts held-out failures:**
+   total = target ÷ held-out fraction ÷ yield. The first draft forgot the
+   ÷ 0.3, which understated the work about 3.3 times.
+4. **Report:**
+   - recall bounds are shown for the held-out n, not all data;
+   - node IDs are escaped in Markdown tables.
+
+**As built:**
+- Migration 005 adds `eval_split`, with triggers that refuse UPDATE and
+  DELETE.
+- `freeze_split` never moves an existing assignment. A PR missing from
+  the split makes `compute` stop.

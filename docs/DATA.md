@@ -184,3 +184,11 @@ from older setups stay in `data/raw/replay/` as evidence.
   reruns).
 - 188,071 `test_results` rows, equal to the raw JSONL line count: 183,192
   passed, 4,825 skipped, 54 failed, 0 error.
+
+### Schema v5 (decision D-010), applied 2026-12-20
+- Backup: `data/raw/backup/mergeguard-v4-2026-12-20.sqlite`.
+- **`eval_split(repo_id, pr_number, split dev|heldout, frozen_at)`:**
+  - one row per PR;
+  - triggers make the database refuse UPDATE and DELETE.
+- **rich:** frozen 2026-12-20T15:48:34Z, 68 dev and 30 held-out, newest
+  30% by PR `created_at`.
