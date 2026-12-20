@@ -49,14 +49,39 @@ draft schema.
   - dropped `role` from test_runs;
   - failing tests that are absent at base now count as PR-induced.
 
-**Not committed yet:** everything since commit f503483.
+Step 1 was committed in e73e25d.
+
+**Pilot step 2 DONE (cached GitHub client):**
+- D-003 is accepted.
+- Code is in `mergeguard/github_client.py`:
+  - GET only, and only to api.github.com;
+  - 200 and 404 responses cached atomically under
+    `data/raw/github/<sha256>.json`;
+  - token from `gh auth token`, memory only;
+  - waits for rate-limit reset below 100 remaining, honours Retry-After,
+    retries 5xx, refreshes the token once on 401;
+  - follows redirects itself, and only within api.github.com.
+- 18 tests in `tests/test_github_client.py`; 32 pass in total.
+  A 4-mutation check confirmed the tests catch each deliberate bug.
+- The live smoke test passed:
+  - second call served from cache in 1 ms;
+  - a real 301 (willmcgugan/rich) was not auto-followed by urllib;
+  - the token is in no cache file.
+- Facts learned: rich's default branch is `main`, and its repository ID
+  is 220809393.
+
+**Not committed yet:** step 2.
 
 **Waiting on the user:**
-1. Approve committing.
-2. Answer the step 1 quiz and the 5 feasibility quiz questions.
+1. Approve committing step 2.
+2. Answer the open quizzes (feasibility, step 1, step 2).
 3. Write docs/LEARNING.md.
-4. Create .env (not needed for the pilot).
 
-**Next step:** pilot step 2, the cached GitHub API client. The token
-comes from `gh auth token`, and every response is saved under data/raw/
-and never fetched twice. Explain it and get approval first.
+**Next step:** pilot step 3, the PR lister. It lists about 50 recent
+closed rich PRs and all their commits into SQLite, de-duplicating by PR
+number. The plan must cover:
+- how `base_sha` is computed (the merge-base needs either git or the
+  compare API);
+- how `committed_at` is taken.
+
+Explain it and get approval first.

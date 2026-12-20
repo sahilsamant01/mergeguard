@@ -54,3 +54,33 @@ easy to change later.
   untouched.
 - A single writer at a time is fine for a research script.
 - Migrations are manual and guarded by `schema_version`.
+
+## D-003: Read-only GitHub client with a write-once disk cache
+Date: 2026-12-20. Status: ACCEPTED (pilot step 2 approved by the user).
+
+**Context:** Collection makes thousands of GitHub API calls. The project
+rules require "cache everything, never re-download" and respecting rate
+limits. The token must never be stored or printed.
+
+**Decision:** Use the standard library's `urllib`, with:
+- GET only;
+- requests only to `api.github.com`;
+- every 200 and 404 response written atomically to
+  `data/raw/github/<sha256 of canonical URL>.json`, and never fetched again;
+- the token from `gh auth token`, held in memory only;
+- waits before the rate limit runs out, and on Retry-After;
+- one token refresh on a 401.
+
+**Why not:**
+- **PyGithub:** hides caching and rate limiting, which are exactly what we
+  must control.
+- **httpx/requests:** not needed for GET plus a few headers.
+- **`gh api --cache`:** its cache expires on a timer and is hard to
+  inspect.
+- **Reading `.env`:** forbidden by the user.
+
+**Consequences:**
+- A cached list is a frozen snapshot, with `fetched_at` recorded. That's
+  reproducible, but it won't see newer data unless the cache is
+  deliberately cleared.
+- Errors are never cached, so retries work.
