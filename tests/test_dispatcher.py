@@ -272,3 +272,82 @@ def test_only_the_newest_setup_is_current():
     assert dispatcher.current_setup() is dispatcher.SETUPS[-1]
     names = [s.name for s in dispatcher.SETUPS]
     assert names == [f"s{i}" for i in range(1, len(names) + 1)]
+
+
+# --- more than one repo (D-011) ------------------------------------------------------------
+
+from mergeguard import repos  # noqa: E402
+
+
+def test_rich_settings_are_exactly_the_pilot_ones():
+    assert dispatcher.FORK == "sahilsamant01/rich" and dispatcher.UPSTREAM_REPO == "Textualize/rich"
+    assert dispatcher.DISPATCH_URL == (
+        "https://api.github.com/repos/sahilsamant01/rich/actions/workflows/mergeguard-replay.yml/dispatches"
+    )
+    assert [(s.name, s.commit) for s in dispatcher.SETUPS] == [
+        ("s1", "4df5b6ddceb1c19b7e8d6ee3a1165e82ea9ac30f"),
+        ("s2", "473e23c5c4d00e811b002868498c4a60b6bea268"),
+        ("s3", "a9ff4ad001dc0c91c3f308435920450ba3990fda"),
+    ]
+    assert (repos.RICH.python, repos.RICH.rootdir) == ("3.12", "tests")
+
+
+def test_post_dispatch_allows_each_known_repo_and_nothing_else():
+    class Asked(Exception):
+        pass
+
+    def asked():
+        raise Asked
+
+    for r in repos.REPOS.values():
+        with pytest.raises(Asked):  # got past the URL check to the token
+            dispatcher.post_dispatch(r.dispatch_url, {}, token_provider=asked)
+    with pytest.raises(ValueError):
+        dispatcher.post_dispatch(repos.SYMPY.dispatch_url.replace("sahilsamant01", "sympy"), {},
+                                 token_provider=asked)
+
+
+def test_undeployed_setup_cannot_be_sent_for_sympy(conn):
+    with pytest.raises(dispatcher.DispatchError, match="no fork commit"):
+        dispatcher.send(conn, 1, repos.Setup("s9", None, "not deployed"), GOOD, [(S(1), 10)],
+                        lambda u, p: (204, {}), "b", NOW, repos.SYMPY)
+
+
+def _freeze(conn, heldout=()):
+    conn.executemany(
+        "INSERT INTO eval_split (repo_id, pr_number, split, frozen_at) VALUES (1, ?, ?, ?)",
+        [(n, "heldout" if n in heldout else "dev", NOW) for (n,) in conn.execute("SELECT number FROM pull_requests")],
+    )
+
+
+def test_sympy_refuses_to_dispatch_before_the_split_is_frozen(conn):
+    with pytest.raises(dispatcher.DispatchError, match="not frozen"):
+        dispatcher.require_frozen_split(conn, 1, repos.SYMPY)
+    conn.execute("INSERT INTO eval_split VALUES (1, 10, 'dev', ?)", (NOW,))  # partial split
+    with pytest.raises(dispatcher.DispatchError, match="not frozen"):
+        dispatcher.require_frozen_split(conn, 1, repos.SYMPY)
+    for n in (11, 12, 13, 14, 15):
+        conn.execute("INSERT INTO eval_split VALUES (1, ?, 'dev', ?)", (n, NOW))
+    dispatcher.require_frozen_split(conn, 1, repos.SYMPY)  # complete: allowed
+    dispatcher.require_frozen_split(conn, 1, repos.RICH)  # rich predates the rule
+
+
+def test_sympy_smoke_batch_never_picks_heldout_prs(conn):
+    _freeze(conn, heldout={10, 11, 13})
+    needed = dispatcher.needed_commits(conn, 1, SETUP)
+    batch = dispatcher.smoke_batch(conn, 1, needed, size=20, dev_only=True)
+    prs = {pr for _, pr in batch}
+    assert prs and not prs & {10, 11, 13}
+    assert {S(1), S(2), S(3), S(11)}.isdisjoint({sha for sha, _ in batch})
+
+
+def test_send_posts_to_the_repos_own_fork(conn):
+    deployed = repos.Setup("s1", S(555), "fake deployed sympy setup")
+    seen = []
+
+    def post(url, payload):
+        seen.append(url)
+        return 200, {"workflow_run_id": 4242}
+
+    dispatcher.send(conn, 1, deployed, head_is(deployed.commit), [(S(1), 10)], post, "b", NOW, repos.SYMPY)
+    assert seen == [repos.SYMPY.dispatch_url] and "sahilsamant01/sympy" in seen[0]

@@ -180,7 +180,7 @@ def test_fetch_failure_is_a_harness_failure_not_loaded(conn, tmp_path):
         {"python": "3.11.9"},
         {"python": "3.12"},
         {"os": "ubuntu 24; rm"},
-        {"installer": "pip"},
+        {"installer": "conda"},
         {"lock_stale": "no"},
         {"attempt1": {"status": "ok", "exit_code": 1, "wall_seconds": -1.0, "scope": "full"}},
         {"attempt1": {"status": "passed", "exit_code": 1, "wall_seconds": 1.0, "scope": "full"}},
@@ -310,3 +310,63 @@ def test_database_error_midway_leaves_no_partial_commit(conn, tmp_path, monkeypa
     with pytest.raises(RuntimeError):
         run(conn, tmp_path)
     assert rows(conn) == [] and conn.execute("SELECT COUNT(*) FROM test_results").fetchone()[0] == 0
+
+
+# --- sympy (D-011) ---------------------------------------------------------------------------
+
+import base64  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from mergeguard import repos  # noqa: E402
+
+
+def sympy_run(conn, root, ini=None):
+    return parser.parse_all(conn, 1, SETUP, root, ini or Ini(), NOW, repos.SYMPY)
+
+
+def test_sympy_commit_loads_with_its_python_installer_and_repo_root(conn, tmp_path):
+    write_commit(tmp_path, m=meta(python="3.14.2", installer="pip", poetry_version=None))
+    s = sympy_run(conn, tmp_path)
+    assert s.loaded == 1 and not s.rejected
+    assert {(r[4], r[7], r[9]) for r in rows(conn)} == {("3.14", "pip", ".")}
+
+
+def test_sympy_rejects_a_run_on_richs_python(conn, tmp_path):
+    write_commit(tmp_path, m=meta(python="3.12.16", installer="pip"))
+    s = sympy_run(conn, tmp_path)
+    assert "is not 3.14.x" in s.rejected[SHA] and rows(conn) == []
+
+
+def test_rich_still_rejects_python_314(conn, tmp_path):
+    write_commit(tmp_path, m=meta(python="3.14.2"))
+    assert "is not 3.12.x" in run(conn, tmp_path).rejected[SHA]
+
+
+def _contents(text):
+    return SimpleNamespace(status=200, body={"encoding": "base64", "content": base64.b64encode(text.encode()).decode()})
+
+
+class FakeClient:
+    def __init__(self, response):
+        self.response, self.asked = response, []
+
+    def get(self, path, params=None, **_):
+        self.asked.append((path, params))
+        return self.response
+
+
+@pytest.mark.parametrize("response, ok", [
+    (_contents('[project]\nname="sympy"\n[tool.pytest.ini_options]\ntestpaths=["sympy"]\n'), True),
+    (_contents('[project]\nname="sympy"\n'), False),  # pyproject without pytest config: rootdir unknown
+    (SimpleNamespace(status=404, body={}), False),
+], ids=["has section", "no section", "no file"])
+def test_sympy_rootdir_marker_needs_the_pytest_section(response, ok):
+    client = FakeClient(response)
+    assert parser.github_has_ini(client, repos.SYMPY)(SHA) is ok
+    assert client.asked == [("/repos/sympy/sympy/contents/pyproject.toml", {"ref": SHA})]
+
+
+def test_rich_rootdir_marker_is_unchanged():
+    client = FakeClient(SimpleNamespace(status=200, body={}))
+    assert parser.github_has_ini(client)(SHA) is True
+    assert client.asked == [("/repos/Textualize/rich/contents/tests/pytest.ini", {"ref": SHA})]

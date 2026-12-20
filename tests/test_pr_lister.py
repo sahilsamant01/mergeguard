@@ -228,3 +228,44 @@ def test_running_twice_does_not_duplicate_rows(conn):
     pr_lister.collect(simple_world(), conn, REPO, limit=100)
     after = [count(conn, t) for t in ("pull_requests", "pr_commits", "changed_files")]
     assert before == after == [1, 1, 2]
+
+
+# --- a created-date window (D-011: sympy lists a fixed window, not "newest N") -------------
+
+
+def dated(number, created):
+    p = pr(number)
+    p["created_at"] = created
+    return p
+
+
+def test_window_skips_newer_prs_and_stops_at_older_ones(conn):
+    newest_first = [
+        dated(5, "2026-11-03T00:00:00Z"),  # after the window: skipped, not counted
+        dated(4, "2026-10-31T23:59:59Z"),  # last day of the window: kept
+        dated(3, "2026-05-01T00:00:00Z"),
+        dated(2, "2026-01-01T00:00:00Z"),  # first day: kept
+        dated(1, "2025-12-31T23:59:59Z"),  # before: listing stops here
+    ]
+    client = FakeClient(
+        # full pages of 2, so only the date rule can stop the paging
+        pages={1: newest_first[:2], 2: newest_first[2:4], 3: [newest_first[4], dated(0, "2025-01-01T00:00:00Z")],
+               4: [dated(9, "2024-01-01T00:00:00Z")]},
+        commits={n: [commit(f"c{n}", ["b0"])] for n in range(10)},
+        compares={("b0", f"c{n}"): ("b0", files(("a.py", "modified"))) for n in range(10)},
+    )
+    summary = pr_lister.collect(client, conn, REPO, limit=None, page_size=2,
+                                created_from="2026-01-01", created_to="2026-10-31")
+    kept = [n for (n,) in conn.execute("SELECT number FROM pull_requests ORDER BY number")]
+    assert kept == [2, 3, 4]
+    assert summary.skipped["after_window"] == 1
+    assert f"/repos/{REPO}/pulls/1/commits" not in client.calls  # never fetched
+    assert client.calls.count(f"/repos/{REPO}/pulls") == 3  # stops on page 3; page 4 is never requested
+
+
+def test_window_requires_both_ends_as_dates(conn):
+    with pytest.raises(ValueError):
+        pr_lister.collect(simple_world(), conn, REPO, limit=None, created_from="2026-01-01")
+    with pytest.raises(ValueError):
+        pr_lister.collect(simple_world(), conn, REPO, limit=None,
+                          created_from="2026-01-01", created_to="Oct 31")

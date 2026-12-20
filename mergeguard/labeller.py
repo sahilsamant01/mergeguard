@@ -27,6 +27,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from mergeguard import db
+from mergeguard.repos import REPOS, RICH
+
+REPOS_DEFAULT = RICH.full_name
 
 HELDOUT_FRACTION = 0.3
 TARGET_FAILURES = 300  # about what a 95% lower bound of 99% recall needs (rule of three)
@@ -152,7 +155,8 @@ def compute(conn, repo_id: int) -> Labels:
             JOIN test_runs r ON r.repo_id = pc.repo_id AND r.sha = pc.sha AND r.attempt = 1
             JOIN changed_files cf ON cf.repo_id = pc.repo_id AND cf.base_sha = pc.base_sha AND cf.sha = pc.sha
             WHERE pc.repo_id = ? AND pc.pr_number = ? AND pc.sha = ?
-              AND cf.path = r.rootdir || '/' || substr(?, 1, instr(?, '::') - 1)
+              AND cf.path = CASE r.rootdir WHEN '.' THEN '' ELSE r.rootdir || '/' END
+                            || substr(?, 1, instr(?, '::') - 1)
             """,
             (repo_id, c.pr, c.sha, c.nodeid, c.nodeid),
         ).fetchone()
@@ -323,19 +327,18 @@ def render(labels: Labels, repo: str, now: str, job_seconds: list[float]) -> str
 # --- command line -----------------------------------------------------------------------------------------
 
 
-def _job_seconds(conn, repo_id: int) -> list[float]:
+def _job_seconds(conn, repo_id: int, repo) -> list[float]:
     """Durations of the current setup's replay jobs (cached: finished runs do not change)."""
-    from mergeguard.dispatcher import FORK, current_setup
     from mergeguard.github_client import GitHubClient
 
     client, out = GitHubClient(), []
     runs = [r for (r,) in conn.execute(
         "SELECT DISTINCT gha_run_id FROM replay_dispatches WHERE repo_id = ? AND setup = ?"
         " AND state = 'dispatched'",
-        (repo_id, current_setup().name),
+        (repo_id, repo.current_setup().name),
     )]
     for run_id in runs:
-        for job in client.get_all(f"/repos/{FORK}/actions/runs/{run_id}/jobs", params={"per_page": 100},
+        for job in client.get_all(f"/repos/{repo.fork}/actions/runs/{run_id}/jobs", params={"per_page": 100},
                                   items_key="jobs"):
             if job.get("started_at") and job.get("completed_at"):
                 start = datetime.fromisoformat(job["started_at"].replace("Z", "+00:00"))
@@ -347,14 +350,25 @@ def _job_seconds(conn, repo_id: int) -> list[float]:
 def _main() -> None:
     p = argparse.ArgumentParser(prog="python -m mergeguard.labeller")
     p.add_argument("--db", default=str(db.DEFAULT_PATH))
-    p.add_argument("--repo", default="Textualize/rich")
+    p.add_argument("--repo", default=REPOS_DEFAULT, choices=sorted(REPOS))
+    p.add_argument("--freeze-only", action="store_true",
+                   help="freeze the PR split and stop; nothing about test results is read (D-011)")
     args = p.parse_args()
+    repo = REPOS[args.repo]
     conn = db.init_db(args.db)
     repo_id = conn.execute("SELECT repo_id FROM repos WHERE full_name = ?", (args.repo,)).fetchone()[0]
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     split = freeze_split(conn, repo_id, now)
+    if args.freeze_only:
+        c = Counter(split.values())
+        frozen_at = conn.execute("SELECT MIN(frozen_at), MAX(frozen_at) FROM eval_split WHERE repo_id = ?",
+                                 (repo_id,)).fetchone()
+        print(f"{args.repo} split: {c['dev']} dev, {c['heldout']} held-out; frozen at {frozen_at[0]}"
+              + ("" if frozen_at[0] == frozen_at[1] else f" .. {frozen_at[1]}"))
+        conn.close()
+        return
     labels = compute(conn, repo_id)
-    text = render(labels, args.repo, now, _job_seconds(conn, repo_id))
+    text = render(labels, args.repo, now, _job_seconds(conn, repo_id, repo))
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     out = REPORT_DIR / f"pilot-{args.repo.split('/')[1]}.md"
     out.write_text(text, encoding="utf-8")

@@ -1,0 +1,70 @@
+# MergeGuard replay: install and test historical sympy commits, one job each (D-011).
+# Lives in the fork sahilsamant01/sympy at .github/workflows/mergeguard-replay.yml.
+# rich's equivalent: replay/mergeguard-replay.yml. Shared script: replay/run_commit.sh.
+# Source of truth: MergeGuard repo, replay/. Threat model: docs/THREAT.md.
+#
+# Trigger (from the laptop):
+#   gh workflow run mergeguard-replay.yml -R sahilsamant01/sympy \
+#     -f commits='[{"sha":"<40 hex>","pr":1234}, {"sha":"<40 hex>","pr":0}]'
+
+name: MergeGuard replay
+
+on:
+  workflow_dispatch:
+    inputs:
+      commits:
+        description: 'JSON list of {"sha": "<40 hex>", "pr": <PR number, 0 for a base commit>}, at most 256'
+        required: true
+        type: string
+
+# T1/T2: the job token can only read; nothing in this fork is secret.
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: replay ${{ matrix.commit.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90 # T5: install 2 x 15 min + attempt 1 up to 60 min + a short rerun
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        commit: ${{ fromJSON(inputs.commits) }}
+    steps:
+      # Our own scripts only (not PR code); the token is not left in .git/config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .mergeguard
+          path: mg
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # T3: no caches anywhere (setup-python caches nothing unless asked).
+
+      # T9: inputs reach the shell only through env, and run_commit.sh validates them.
+      - name: Install and test one commit
+        env:
+          SHA: ${{ matrix.commit.sha }}
+          PR_NUMBER: ${{ matrix.commit.pr }}
+          OUT: ${{ runner.temp }}/out
+          PLUGIN_DIR: ${{ github.workspace }}/mg/.mergeguard
+          # D-011 setup constants for sympy; run_commit.sh validates them.
+          UPSTREAM: https://github.com/sympy/sympy.git
+          PYTHON_VERSION: "3.14"
+          INSTALL_MODE: pip-constraints
+          CONSTRAINTS: ${{ github.workspace }}/mg/.mergeguard/sympy-constraints.txt
+          PYTEST_ARGS: -n auto --timeout 60
+          PYTEST_TIMEOUT_S: "3600"
+        run: bash "$GITHUB_WORKSPACE/mg/.mergeguard/run_commit.sh"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: replay-${{ matrix.commit.sha }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+          if-no-files-found: error

@@ -192,3 +192,19 @@ from older setups stay in `data/raw/replay/` as evidence.
   - triggers make the database refuse UPDATE and DELETE.
 - **rich:** frozen 2026-12-20T15:48:34Z, 68 dev and 30 held-out, newest
   30% by PR `created_at`.
+
+### Schema v6 (decision D-011), applied 2026-12-20
+- Backup: `data/raw/backup/mergeguard-v5-2026-12-20.sqlite`.
+- `test_runs` rebuilt; the only change is `installer IN ('uv','poetry','pip','none')`.
+  Rows and run_ids are identical (205 runs, 188,071 results, 27 labels).
+
+### Repos and setups
+| repo | fork | setup | fork commit | install | Python | pytest |
+|---|---|---|---|---|---|---|
+| Textualize/rich | sahilsamant01/rich | s3 (current) | a9ff4ad | uv.lock / Poetry 1.3.1 | 3.12 | `tests`, 600 s |
+| sympy/sympy | sahilsamant01/sympy | s1 (current) | 2f49353 (tag mergeguard-s1; sympy's own workflows removed in that commit) | pip `-c replay/sympy/sympy-constraints.txt` | 3.14 | `-n auto --timeout 60`, 3600 s |
+
+- sympy node IDs are relative to the repo root (`rootdir = '.'`), proven
+  per commit by `[tool.pytest.ini_options]` in `pyproject.toml`.
+- sympy PRs: closed, targeting `master`, created 2026-01-01 to
+  2026-10-31. The split is frozen **before** any replay.

@@ -44,7 +44,8 @@ from pathlib import Path
 from typing import Callable
 
 from mergeguard import db
-from mergeguard.dispatcher import FORK, Setup, current_setup
+from mergeguard.dispatcher import FORK
+from mergeguard.repos import REPOS, RICH, Repo, Setup
 from mergeguard.github_client import GitHubClient, NoRedirectHandler, gh_token
 
 DEFAULT_ROOT = Path("data/raw/artifacts")
@@ -149,10 +150,12 @@ def safe_extract(zip_path: Path, dest: Path) -> list[str]:
 # --- downloading -----------------------------------------------------------------------
 
 
-def api_zip_url(artifact_id: int) -> str:
+def api_zip_url(artifact_id: int, fork: str = FORK) -> str:
     if isinstance(artifact_id, bool) or not isinstance(artifact_id, int) or artifact_id <= 0:
         raise HarvestError(f"invalid artifact id {artifact_id!r}")
-    return f"https://api.github.com/repos/{FORK}/actions/artifacts/{artifact_id}/zip"
+    if fork not in {r.fork for r in REPOS.values()}:
+        raise HarvestError(f"unknown fork {fork!r}")
+    return f"https://api.github.com/repos/{fork}/actions/artifacts/{artifact_id}/zip"
 
 
 def _storage_url(location: str) -> str:
@@ -168,18 +171,20 @@ def _storage_url(location: str) -> str:
     return location
 
 
-def download_artifact(http: Http, token_provider: Callable[[], str], artifact_id: int, digest: str) -> bytes:
+def download_artifact(
+    http: Http, token_provider: Callable[[], str], artifact_id: int, digest: str, fork: str = FORK
+) -> bytes:
     """Fetch one artifact zip and check it against GitHub's sha256 digest."""
-    return _download(http, token_provider, artifact_id, digest)[0]
+    return _download(http, token_provider, artifact_id, digest, fork)[0]
 
 
-def _download(http: Http, token_provider, artifact_id: int, digest: str) -> tuple[bytes, str]:
+def _download(http: Http, token_provider, artifact_id: int, digest: str, fork: str = FORK) -> tuple[bytes, str]:
     """As download_artifact, also returning the storage host (only the host: the URL is signed)."""
     match = _DIGEST.match(digest or "")
     if not match:
         raise HarvestError(f"artifact {artifact_id} has no usable digest: {digest!r}")
     status, headers, _ = http(
-        api_zip_url(artifact_id),
+        api_zip_url(artifact_id, fork),
         {
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token_provider()}",
@@ -238,7 +243,10 @@ def _write_atomic(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def harvest_run(conn, repo_id, setup: Setup, run_id: int, client, http: Http, token_provider, root: Path, now: str) -> RunSummary:
+def harvest_run(
+    conn, repo_id, setup: Setup, run_id: int, client, http: Http, token_provider, root: Path, now: str,
+    repo: Repo = RICH,
+) -> RunSummary:
     expected = sorted(
         sha for (sha,) in conn.execute(
             "SELECT sha FROM replay_dispatches WHERE repo_id = ? AND setup = ? AND gha_run_id = ?"
@@ -249,13 +257,13 @@ def harvest_run(conn, repo_id, setup: Setup, run_id: int, client, http: Http, to
     summary = RunSummary(run_id, expected=len(expected))
     if not all(_SHA.match(s) for s in expected):
         raise HarvestError(f"ledger has a malformed sha for run {run_id}")
-    run = client.get(f"/repos/{FORK}/actions/runs/{run_id}", cache=False).body
+    run = client.get(f"/repos/{repo.fork}/actions/runs/{run_id}", cache=False).body
     if run.get("status") != "completed":
         summary.not_finished = True
         return summary
 
     by_sha = {}
-    for art in client.get_all(f"/repos/{FORK}/actions/runs/{run_id}/artifacts", params={"per_page": 100}, items_key="artifacts"):
+    for art in client.get_all(f"/repos/{repo.fork}/actions/runs/{run_id}/artifacts", params={"per_page": 100}, items_key="artifacts"):
         wr = art.get("workflow_run") or {}
         if wr.get("id") != run_id or wr.get("head_sha") != setup.commit:
             raise HarvestError(
@@ -286,7 +294,7 @@ def harvest_run(conn, repo_id, setup: Setup, run_id: int, client, http: Http, to
                 summary.expired.append(sha)
                 continue
             try:
-                data, host = _download(http, token_provider, art["id"], art.get("digest", ""))
+                data, host = _download(http, token_provider, art["id"], art.get("digest", ""), repo.fork)
             except Expired:
                 summary.expired.append(sha)
                 continue
@@ -316,11 +324,13 @@ def _main() -> None:
     parser.add_argument("--run-id", type=int)
     parser.add_argument("--db", default=str(db.DEFAULT_PATH))
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument("--repo", default=RICH.full_name, choices=sorted(REPOS))
     args = parser.parse_args()
 
+    repo = REPOS[args.repo]
     conn = db.init_db(args.db)
-    setup = current_setup()
-    repo_id = conn.execute("SELECT repo_id FROM repos WHERE full_name = 'Textualize/rich'").fetchone()[0]
+    setup = repo.current_setup()
+    repo_id = conn.execute("SELECT repo_id FROM repos WHERE full_name = ?", (repo.full_name,)).fetchone()[0]
     runs = [args.run_id] if args.run_id else [r for (r,) in conn.execute(
         "SELECT DISTINCT gha_run_id FROM replay_dispatches WHERE repo_id = ? AND setup = ?"
         " AND state = 'dispatched' ORDER BY gha_run_id",
@@ -331,7 +341,7 @@ def _main() -> None:
     print(f"setup {setup.name} ({setup.commit[:7]}), {len(runs)} run(s), into {args.root}/")
     print(f"{'run':>12} {'expect':>6} {'new':>4} {'had':>4} {'extr':>4} {'missing':>7} {'expired':>7} {'quarant':>7} {'unexp':>5}")
     for run_id in runs:
-        s = harvest_run(conn, repo_id, setup, run_id, client, http, gh_token, args.root, now)
+        s = harvest_run(conn, repo_id, setup, run_id, client, http, gh_token, args.root, now, repo)
         if s.not_finished:
             print(f"{run_id:>12} {s.expected:>6}  not finished yet")
             continue

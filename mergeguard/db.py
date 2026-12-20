@@ -88,6 +88,29 @@ def _run_script(conn: sqlite3.Connection, script: str) -> None:
         raise
 
 
+# A migration that rebuilds a table other tables reference (SQLite cannot
+# ALTER a CHECK) starts with this line. It then runs as SQLite's documented
+# procedure: foreign keys OFF (only possible outside a transaction), the
+# rebuild, PRAGMA foreign_key_check, and only then the version bump and COMMIT.
+_REBUILD = re.compile(r"^-- mergeguard: rebuild$", re.MULTILINE)
+
+
+def _run_rebuild(conn: sqlite3.Connection, number: int, body: str) -> None:
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript(f"BEGIN;\n{body}\n;\n")
+        broken = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if broken:
+            raise sqlite3.IntegrityError(f"migration {number} breaks {len(broken)} foreign key reference(s)")
+        conn.execute(f"UPDATE schema_version SET version = {number}")
+        conn.execute("COMMIT")
+    except sqlite3.Error:
+        conn.rollback()
+        conn.close()
+        raise
+    conn.execute("PRAGMA foreign_keys = ON")
+
+
 def init_db(path: str | Path) -> sqlite3.Connection:
     """Create or upgrade the database to the latest version; return a connection.
 
@@ -117,6 +140,9 @@ def init_db(path: str | Path) -> sqlite3.Connection:
             f"{latest}. Update the code or restore an older backup."
         )
     for number in range(version + 1, latest + 1):
+        if _REBUILD.search(bodies[number]):
+            _run_rebuild(conn, number, bodies[number])
+            continue
         _run_script(
             conn,
             f"BEGIN;\n{bodies[number]}\n;\n"

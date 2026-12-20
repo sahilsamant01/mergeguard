@@ -384,7 +384,7 @@ def test_test_runs_accepts_provenance(conn):
 
 @pytest.mark.parametrize(
     "col, bad",
-    [("setup", "main"), ("installer", "pip"), ("lock_stale", 2), ("rootdir", "/abs"), ("rootdir", "a/../b"), ("rootdir", "")],
+    [("setup", "main"), ("installer", "conda"), ("lock_stale", 2), ("rootdir", "/abs"), ("rootdir", "a/../b"), ("rootdir", "")],
 )
 def test_test_runs_rejects_bad_provenance(conn, col, bad):
     seed_pr(conn)
@@ -409,3 +409,64 @@ def test_eval_split_rejects_bad_rows(conn, row):
     seed_pr(conn)
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO eval_split VALUES (?, ?, ?, ?)", row)
+
+
+# --- table rebuilds (D-011, migration 006) ------------------------------------------------
+
+
+def _v5_with_runs(tmp_path, monkeypatch):
+    """A database at v5 holding two runs and their results; returns its path."""
+    path = tmp_path / "v5.sqlite"
+    upto5 = write_migrations(tmp_path / "migs5", {
+        p.name: p.read_text() for _, p in db.migrations() if int(p.name[:3]) <= 5
+    })
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", upto5)
+    conn = db.init_db(path)
+    seed_pr(conn)
+    add_run(conn, "head1", 1, {"t.py::a": "failed", "t.py::b": "passed"})
+    add_run(conn, "head1", 2, {"t.py::a": "failed"})
+    add_run(conn, "base1", 1, {"t.py::a": "passed", "t.py::b": "passed"})
+    conn.execute("UPDATE test_runs SET setup = 's1', installer = 'poetry', lock_stale = 0, rootdir = 'tests'")
+    conn.commit()
+    conn.close()
+    monkeypatch.undo()
+    return path
+
+
+def test_v6_rebuild_keeps_every_run_result_and_label(tmp_path, monkeypatch):
+    path = _v5_with_runs(tmp_path, monkeypatch)
+    before = sqlite3.connect(path)
+    runs = before.execute("SELECT * FROM test_runs ORDER BY run_id").fetchall()
+    results = before.execute("SELECT * FROM test_results ORDER BY run_id, nodeid").fetchall()
+    before.close()
+    conn = db.init_db(path)
+    assert version_of(path) == db.SCHEMA_VERSION >= 6
+    assert conn.execute("SELECT * FROM test_runs ORDER BY run_id").fetchall() == runs
+    assert conn.execute("SELECT * FROM test_results ORDER BY run_id, nodeid").fetchall() == results
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert conn.execute("SELECT * FROM pr_induced_failure").fetchall() == [(1, 7, "head1", "base1", "t.py::a")]
+    assert conn.execute("PRAGMA foreign_keys").fetchone() == (1,)  # back on afterwards
+    with pytest.raises(sqlite3.IntegrityError):  # references are still enforced
+        conn.execute("INSERT INTO test_results VALUES (999, 'x', 'passed', 0.1)")
+
+
+def test_v6_accepts_pip_and_still_rejects_unknown_installers(tmp_path, monkeypatch):
+    conn = db.init_db(_v5_with_runs(tmp_path, monkeypatch))
+    conn.execute("UPDATE test_runs SET installer = 'pip' WHERE sha = 'base1'")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE test_runs SET installer = 'conda' WHERE sha = 'base1'")
+
+
+def test_rebuild_migration_that_breaks_references_is_rolled_back(tmp_path, monkeypatch):
+    path = _v5_with_runs(tmp_path, monkeypatch)
+    migs = write_migrations(tmp_path / "bad", {
+        **{p.name: p.read_text() for _, p in db.migrations() if int(p.name[:3]) <= 5},
+        "006_bad.sql": "-- mergeguard: rebuild\nDELETE FROM test_runs WHERE sha = 'head1';\n",
+    })
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", migs)
+    with pytest.raises(sqlite3.IntegrityError, match="foreign key"):
+        db.init_db(path)
+    raw = sqlite3.connect(path)
+    assert version_of(path) == 5
+    assert raw.execute("SELECT COUNT(*) FROM test_runs").fetchone()[0] == 3
+    raw.close()

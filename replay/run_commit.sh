@@ -8,6 +8,15 @@
 #   OUT         directory for results (uploaded as the artifact)
 #   PLUGIN_DIR  directory containing mergeguard_report.py
 #
+# Per-repo settings (D-011): constants in the fork's workflow file, never
+# dispatch inputs; validated anyway. Defaults are rich's pilot values.
+#   UPSTREAM          https://github.com/<owner>/<repo>.git
+#   PYTHON_VERSION    major.minor
+#   INSTALL_MODE      auto (uv.lock or poetry.lock, as rich) | pip-constraints
+#   CONSTRAINTS       pip-constraints only: file pinning every tool version
+#   PYTEST_ARGS       fixed arguments, e.g. "tests" or "-n auto --timeout 60"
+#   PYTEST_TIMEOUT_S  whole-suite limit per attempt, seconds
+#
 # Outputs in $OUT:
 #   meta.json, results-attempt1.jsonl, results-attempt2.jsonl (only if
 #   attempt 1 had failures), install.log, pytest-attempt{1,2}.log
@@ -18,12 +27,29 @@
 set -uo pipefail
 
 : "${SHA:?}" "${PR_NUMBER:?}" "${OUT:?}" "${PLUGIN_DIR:?}"
-UPSTREAM="https://github.com/Textualize/rich.git"
-PYTHON_VERSION="3.12"
+UPSTREAM="${UPSTREAM:-https://github.com/Textualize/rich.git}"
+PYTHON_VERSION="${PYTHON_VERSION:-3.12}"
+INSTALL_MODE="${INSTALL_MODE:-auto}"
+CONSTRAINTS="${CONSTRAINTS:-}"
+PYTEST_ARGS="${PYTEST_ARGS:-tests}"
+PYTEST_TIMEOUT_S="${PYTEST_TIMEOUT_S:-600}"
 
 # T9: validate before the values are used anywhere.
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid SHA" >&2; exit 2; }
 [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "invalid PR number" >&2; exit 2; }
+[[ "$UPSTREAM" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$ ]] \
+  || { echo "invalid UPSTREAM" >&2; exit 2; }
+[[ "$PYTHON_VERSION" =~ ^3\.[0-9]{1,2}$ ]] || { echo "invalid PYTHON_VERSION" >&2; exit 2; }
+case "$INSTALL_MODE" in
+  auto) ;;
+  pip-constraints) [ -n "$CONSTRAINTS" ] && [ -f "$CONSTRAINTS" ] || { echo "pip-constraints needs CONSTRAINTS" >&2; exit 2; } ;;
+  *) echo "invalid INSTALL_MODE" >&2; exit 2 ;;
+esac
+# Plain words only (no shell syntax), and no -p: the only plugin we load is our own.
+[[ "$PYTEST_ARGS" =~ ^[A-Za-z0-9_./=\ -]+$ ]] && ! [[ " $PYTEST_ARGS" =~ \ -p ]] \
+  || { echo "invalid PYTEST_ARGS" >&2; exit 2; }
+[[ "$PYTEST_TIMEOUT_S" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "invalid PYTEST_TIMEOUT_S" >&2; exit 2; }
+read -r -a PYTEST_ARGV <<<"$PYTEST_ARGS"
 
 mkdir -p "$OUT"
 WORK="${RUNNER_TEMP:-/tmp}/target"
@@ -54,7 +80,16 @@ else
 fi
 
 # --- 2. install the way the commit's own CI did ----------------------------
-if [ "$fetch_ok" = 1 ]; then
+if [ "$fetch_ok" = 1 ] && [ "$INSTALL_MODE" = pip-constraints ]; then
+  # D-011 (sympy): one frozen set of tool versions for every commit, so a PR's
+  # base and head always share them. The venv lives outside the checkout.
+  installer=pip
+  VENV="${RUNNER_TEMP:-/tmp}/mg-venv"
+  { "python$PYTHON_VERSION" -m venv "$VENV" \
+    && timeout 900 "$VENV/bin/python" -m pip install -c "$CONSTRAINTS" -r requirements-dev.txt \
+    && timeout 900 "$VENV/bin/python" -m pip install -c "$CONSTRAINTS" . ; } >>"$OUT/install.log" 2>&1 && install_ok=1
+  RUN=(env "PATH=$VENV/bin:$PATH")
+elif [ "$fetch_ok" = 1 ]; then
   if [ -f uv.lock ]; then
     installer=uv
     timeout 900 uv sync --locked --python "$PYTHON_VERSION" >>"$OUT/install.log" 2>&1 && install_ok=1
@@ -75,7 +110,7 @@ run_pytest() {  # $1 = attempt number; remaining env set by caller
   start=$(date +%s)
   MERGEGUARD_REPORT="$OUT/results-attempt$1.jsonl" \
   PYTHONPATH="$PLUGIN_DIR${PYTHONPATH:+:$PYTHONPATH}" \
-    timeout 600 "${RUN[@]}" pytest tests -p mergeguard_report -p no:cacheprovider -q \
+    timeout "$PYTEST_TIMEOUT_S" "${RUN[@]}" pytest "${PYTEST_ARGV[@]}" -p mergeguard_report -p no:cacheprovider -q \
     >"$OUT/pytest-attempt$1.log" 2>&1
   code=$?
   end=$(date +%s)

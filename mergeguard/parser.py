@@ -18,6 +18,7 @@ These files were written on a runner that ran PR code (THREAT T4, T7), so:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import math
 import re
@@ -28,12 +29,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from mergeguard import db
-from mergeguard.dispatcher import Setup, current_setup
+from mergeguard.repos import REPOS, RICH, Repo, Setup
 from mergeguard.github_client import GitHubClient
 from mergeguard.harvester import DEFAULT_ROOT, EXPECTED_FILES
 
-REQUESTED_PYTHON = "3.12"  # run_commit.sh PYTHON_VERSION; stored as major.minor
-ROOTDIR = "tests"  # rich: tests/pytest.ini makes node IDs relative to tests/
+REQUESTED_PYTHON = RICH.python  # rich's; per repo: Repo.python (stored as major.minor)
+ROOTDIR = RICH.rootdir  # rich's; per repo: Repo.rootdir
+INSTALLERS = frozenset({"uv", "poetry", "pip", "none"})  # pip: sympy (D-011)
 MAX_LINES = 100_000
 MAX_NODEID = 4096
 OUTCOMES = frozenset({"passed", "failed", "error", "skipped"})
@@ -45,7 +47,6 @@ META_KEYS = frozenset({
 ATTEMPT_KEYS = frozenset({"status", "exit_code", "wall_seconds", "scope"})
 LINE_KEYS = frozenset({"nodeid", "outcome", "duration_s"})
 _SHA = re.compile(r"^[0-9a-f]{40}$")
-_PYTHON = re.compile(r"^3\.12\.[0-9]{1,3}$")
 _OS = re.compile(r"^[a-z0-9]{1,20}$")
 
 HasIni = Callable[[str], bool]  # sha -> does tests/pytest.ini exist at that commit?
@@ -127,7 +128,11 @@ def _attempt_meta(value: Any, scope: str, label: str) -> dict:
     return value
 
 
-def read_meta(folder: Path, run_id: int, ledger_pr: int, setup: Setup) -> dict:
+def _python_re(repo: Repo) -> re.Pattern:
+    return re.compile(rf"^{re.escape(repo.python)}\.[0-9]{{1,3}}$")
+
+
+def read_meta(folder: Path, run_id: int, ledger_pr: int, setup: Setup, repo: Repo = RICH) -> dict:
     m = _loads((folder / "meta.json").read_text(encoding="utf-8"))
     if not isinstance(m, dict) or set(m) != META_KEYS:
         raise Rejected("meta.json keys differ from the expected set")
@@ -141,7 +146,7 @@ def read_meta(folder: Path, run_id: int, ledger_pr: int, setup: Setup) -> dict:
         raise Rejected(f"produced by fork commit {m['setup_sha']!r}, not setup {setup.name}")
     if not isinstance(m["fetch_ok"], bool) or not isinstance(m["lock_stale"], bool):
         raise Rejected("fetch_ok and lock_stale must be booleans")
-    if m["installer"] not in ("uv", "poetry", "none"):
+    if m["installer"] not in INSTALLERS:
         raise Rejected(f"unknown installer {m['installer']!r}")
     if not isinstance(m["os"], str) or not _OS.match(m["os"]):
         raise Rejected("os is not a plain identifier")
@@ -155,8 +160,8 @@ def read_meta(folder: Path, run_id: int, ledger_pr: int, setup: Setup) -> dict:
     if m["python"] is None:
         if a1["status"] != "install_error":
             raise Rejected("python missing although the install succeeded")
-    elif not isinstance(m["python"], str) or not _PYTHON.match(m["python"]):
-        raise Rejected(f"python {m['python']!r} is not {REQUESTED_PYTHON}.x")
+    elif not isinstance(m["python"], str) or not _python_re(repo).match(m["python"]):
+        raise Rejected(f"python {m['python']!r} is not {repo.python}.x")
     return m
 
 
@@ -201,11 +206,11 @@ def read_results(path: Path) -> list[tuple[str, str, float]]:
 # --- one commit -------------------------------------------------------------------------------
 
 
-def read_commit(folder: Path, run_id: int, ledger_pr: int, setup: Setup) -> Commit:
+def read_commit(folder: Path, run_id: int, ledger_pr: int, setup: Setup, repo: Repo = RICH) -> Commit:
     present = {p.name for p in folder.iterdir()}
     if not present <= EXPECTED_FILES or "meta.json" not in present:
         raise Rejected(f"unexpected or missing files: {sorted(present ^ (present & EXPECTED_FILES)) or 'meta.json'}")
-    m = read_meta(folder, run_id, ledger_pr, setup)
+    m = read_meta(folder, run_id, ledger_pr, setup, repo)
     a1, a2 = m["attempt1"], m["attempt2"]
 
     def results_if(name: str) -> list | None:
@@ -240,7 +245,7 @@ def read_commit(folder: Path, run_id: int, ledger_pr: int, setup: Setup) -> Comm
     attempts = [Attempt(1, a1["status"], "full", a1["wall_seconds"], r1 or [])]
     if a2 is not None:
         attempts.append(Attempt(2, a2["status"], "rerun_failed", a2["wall_seconds"], r2 or []))
-    python = REQUESTED_PYTHON if m["python"] is None else m["python"].rsplit(".", 1)[0]
+    python = repo.python if m["python"] is None else m["python"].rsplit(".", 1)[0]
     return Commit(folder.name, m["installer"], m["lock_stale"], m["fetch_ok"], python, m["os"], attempts)
 
 
@@ -251,7 +256,7 @@ def _insert_results(conn: sqlite3.Connection, run_id: int, results: list[tuple[s
     )
 
 
-def load_commit(conn, repo_id: int, setup: Setup, commit: Commit, gha_run_id: int, now: str) -> None:
+def load_commit(conn, repo_id: int, setup: Setup, commit: Commit, gha_run_id: int, now: str, repo: Repo = RICH) -> None:
     """All attempts of one commit and their results, in one transaction."""
     with conn:
         for a in commit.attempts:
@@ -260,7 +265,7 @@ def load_commit(conn, repo_id: int, setup: Setup, commit: Commit, gha_run_id: in
                 " gha_run_id, collected_at, setup, installer, lock_stale, rootdir)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (repo_id, commit.sha, commit.python, commit.os, a.number, a.scope, a.status, a.wall_seconds,
-                 gha_run_id, now, setup.name, commit.installer, int(commit.lock_stale), ROOTDIR),
+                 gha_run_id, now, setup.name, commit.installer, int(commit.lock_stale), repo.rootdir),
             )
             _insert_results(conn, cur.lastrowid, a.results)
 
@@ -277,7 +282,7 @@ class Summary:
     not_harvested: list[str] = field(default_factory=list)
 
 
-def parse_all(conn, repo_id: int, setup: Setup, root: Path, has_ini: HasIni, now: str) -> Summary:
+def parse_all(conn, repo_id: int, setup: Setup, root: Path, has_ini: HasIni, now: str, repo: Repo = RICH) -> Summary:
     ledger = conn.execute(
         "SELECT sha, gha_run_id, pr_number FROM replay_dispatches"
         " WHERE repo_id = ? AND setup = ? AND state = 'dispatched' ORDER BY gha_run_id, sha",
@@ -303,25 +308,36 @@ def parse_all(conn, repo_id: int, setup: Setup, root: Path, has_ini: HasIni, now
             summary.skipped += 1
             continue
         try:
-            commit = read_commit(folder, run_id, pr, setup)
+            commit = read_commit(folder, run_id, pr, setup, repo)
             if not commit.fetch_ok:
                 summary.harness_failures.append(sha)
                 continue
             if not has_ini(sha):
-                raise Rejected(f"no {ROOTDIR}/pytest.ini at this commit, so the node ID root is unknown")
+                raise Rejected(f"{repo.rootdir_marker[0]} does not set the pytest rootdir at this commit,"
+                               " so the node ID root is unknown")
         except (Rejected, UnicodeDecodeError, OSError) as err:
             summary.rejected[sha] = f"{type(err).__name__}: {err}"
             continue
-        load_commit(conn, repo_id, setup, commit, run_id, now)
+        load_commit(conn, repo_id, setup, commit, run_id, now, repo)
         summary.loaded += 1
     summary.not_harvested.sort()
     return summary
 
 
-def github_has_ini(client: GitHubClient) -> HasIni:
+def github_has_ini(client: GitHubClient, repo: Repo = RICH) -> HasIni:
+    """Does the commit have the file (and text) that makes `repo.rootdir` pytest's rootdir?"""
+    path, needle = repo.rootdir_marker
+
     def has(sha: str) -> bool:
-        resp = client.get("/repos/Textualize/rich/contents/" + f"{ROOTDIR}/pytest.ini", params={"ref": sha})
-        return resp.status == 200
+        resp = client.get(f"/repos/{repo.full_name}/contents/{path}", params={"ref": sha})
+        if resp.status != 200:
+            return False
+        if needle is None:
+            return True
+        body = resp.body if isinstance(resp.body, dict) else {}
+        if body.get("encoding") != "base64" or not isinstance(body.get("content"), str):
+            return False
+        return needle in base64.b64decode(body["content"]).decode("utf-8", "replace")
 
     return has
 
@@ -333,12 +349,14 @@ def _main() -> None:
     p = argparse.ArgumentParser(prog="python -m mergeguard.parser")
     p.add_argument("--db", default=str(db.DEFAULT_PATH))
     p.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    p.add_argument("--repo", default=RICH.full_name, choices=sorted(REPOS))
     args = p.parse_args()
+    repo = REPOS[args.repo]
     conn = db.init_db(args.db)
-    setup = current_setup()
-    repo_id = conn.execute("SELECT repo_id FROM repos WHERE full_name = 'Textualize/rich'").fetchone()[0]
-    s = parse_all(conn, repo_id, setup, args.root, github_has_ini(GitHubClient()),
-                  datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    setup = repo.current_setup()
+    repo_id = conn.execute("SELECT repo_id FROM repos WHERE full_name = ?", (repo.full_name,)).fetchone()[0]
+    s = parse_all(conn, repo_id, setup, args.root, github_has_ini(GitHubClient(), repo),
+                  datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), repo)
     print(f"setup {setup.name}: loaded {s.loaded}, skipped {s.skipped}, rejected {len(s.rejected)}, "
           f"harness failures {len(s.harness_failures)}, not harvested {len(s.not_harvested)}")
     for sha, reason in s.rejected.items():

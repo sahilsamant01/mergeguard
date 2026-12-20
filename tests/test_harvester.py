@@ -311,3 +311,11 @@ def test_zip_downloaded_before_a_crash_is_extracted_without_downloading_again(co
     s = harvest(conn, FakeClient([artifact(1, SHA1, z1), artifact(2, SHA2, z2)]), http, root)
     assert (s.downloaded, s.extracted) == (1, 2)
     assert all("/artifacts/1/" not in url for url, _, _ in http.calls)
+
+
+def test_artifact_url_only_for_known_forks():
+    from mergeguard import repos
+    for r in repos.REPOS.values():
+        assert harvester.api_zip_url(5, r.fork).startswith(f"https://api.github.com/repos/{r.fork}/")
+    with pytest.raises(harvester.HarvestError, match="unknown fork"):
+        harvester.api_zip_url(5, "someone/else")

@@ -205,3 +205,19 @@ def test_report_bounds_use_heldout_n_and_say_it_cannot_reach_99(labels):
     assert "| failing commits (primary) | 1 | undefined (nothing to catch) |" not in text
     assert "| failing commits (primary) | 1 | 0.0% | 4 |" in text  # 1 - 3/1 floors at 0
     assert "cannot support a recall claim on its own" in text
+
+
+def test_changed_file_match_works_when_rootdir_is_the_repo_root(conn):
+    # sympy (D-011): node IDs are relative to the repo root, stored as rootdir '.'.
+    conn.execute("UPDATE test_runs SET rootdir = '.'")
+    conn.execute("UPDATE changed_files SET path = 'test_a.py' WHERE sha = 'h1a'")
+    labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
+    assert labeller.compute(conn, 1).dev_cases_in_changed_files == (1, 3)
+
+
+def test_freeze_only_does_not_need_any_test_runs(tmp_path):
+    c = db.init_db(tmp_path / "f.sqlite")
+    c.execute("INSERT INTO repos (repo_id, full_name, default_branch) VALUES (1, 'sympy/sympy', 'master')")
+    c.execute("INSERT INTO pull_requests (repo_id, number, state, merged, created_at)"
+              " VALUES (1, 5, 'closed', 1, '2026-03-01T00:00:00Z')")
+    assert labeller.freeze_split(c, 1, NOW) == {5: "heldout"}  # ceil(1 x 0.3) = 1

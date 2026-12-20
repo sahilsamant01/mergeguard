@@ -543,3 +543,152 @@ Date: 2026-12-20. Status: ACCEPTED (pilot step 5a approved by the user).
   DELETE.
 - `freeze_split` never moves an existing assignment. A PR missing from
   the split makes `compute` stop.
+
+## D-011 (ACCEPTED 2026-12-20; built, see "As built" below): sympy/sympy as the headline repo; generalise the pipeline; split frozen before replay; 12-commit smoke run first
+**Context:**
+- The rich pilot (D-010) can't support the claim: the suite takes about
+  7 s, and the held-out set has 4 failing commits.
+- An aggregate-only survey of 14 repos (2026-12-20; no test names, no
+  failure details) ranks sympy first:
+  - 999+ closed PRs in the last 180 days;
+  - one CI run is 316 job-minutes across 37 jobs;
+  - about 5 of 12 failed PR `test` runs failed in a real test job (the
+    rest were the "Check Authors" metadata check);
+  - its only runtime dependency is mpmath;
+  - CI already uses `pytest -n auto`.
+- pytest-dev/pytest is the backup.
+
+**Things in the pipeline that assume rich (checked in code):**
+- `run_commit.sh`:
+  - upstream URL is rich's;
+  - Python 3.12 is hard-coded;
+  - only uv or Poetry installs are supported;
+  - runs `pytest tests`.
+- The workflow pins Poetry 1.3.1.
+- `dispatcher.py`: `FORK` and `SETUPS` are rich's.
+- `parser.py`: `REQUESTED_PYTHON = "3.12"`, `ROOTDIR = "tests"`.
+- `labeller.py`: the changed-file path is built as `rootdir || '/' || file`,
+  which breaks if rootdir is the repo root.
+- `mergeguard_report.py` is **not xdist-safe**:
+  - every xdist worker runs `pytest_configure` and registers a recorder;
+  - each worker would then write `MERGEGUARD_REPORT` at session end,
+    overwriting the others.
+
+**Facts about sympy that matter:**
+- The default branch is `master` (the lister already accepts it).
+- Its tests sit throughout the package, so rootdir is the repo root and
+  node IDs look like `sympy/core/tests/test_x.py::test_y`.
+- `requirements-dev.txt` is **unpinned**, so installing it at a historical
+  commit pulls today's pytest, hypothesis and so on.
+- The main CI test job runs
+  `pytest -n auto --timeout 10 --durations=50 --durations-min=5` on
+  Python 3.14. Slow tests run in a separate `-m slow` job.
+- The repo is about 200 MB.
+
+**Decision:**
+1. **One repo config replaces the rich constants.** A small per-repo
+   record covers: upstream, fork, Python, install recipe, pytest
+   arguments, rootdir, and setups. rich's values are kept exactly, and the
+   rich tests must still pass unchanged.
+2. **sympy install = one frozen environment for every commit (setup
+   `y1`).**
+   - Resolve `requirements-dev.txt` once, today, into a pinned constraints
+     file committed to the fork. Every commit installs `pip install -c
+     constraints.txt -r requirements-dev.txt` and then `pip install .`.
+   - Base and head of a PR then always share identical tool versions, so
+     a failure from tool drift shows at both and is not labelled PR-induced.
+   - Python 3.14, as sympy's main CI test job uses today.
+3. **Test command mirrors the CI's main job, minus the parts that make
+   labels unreliable:**
+   - `pytest -n auto -p mergeguard_report`, without slow tests (as CI);
+   - **a per-test timeout of 60 s instead of CI's 10 s**, because a
+     timeout depends on runner load, which is not what a PR changes;
+   - the `--timeout` value is recorded in `meta.json`.
+4. **Make the report plugin xdist-safe:**
+   - register the recorder only in the controller
+     (`not hasattr(config, "workerinput")`);
+   - the `MERGEGUARD_ONLY` filter runs wherever collection happens.
+   - Tests cover both, with a real `-n 2` run.
+5. **Freeze the split before any replay (leakage rule from D-010):**
+   - List all closed PRs targeting `master` created 2026-01-01 to
+     2026-10-31 (metadata, commits and changed files only, no CI
+     results).
+   - Then freeze `eval_split` (newest 30% held out).
+   - Only after that, dispatch anything.
+6. **Smoke run, then stop:**
+   - 12 commits (6 PR heads plus their bases), from **dev PRs only**.
+   - Measure:
+     - install success;
+     - suite wall time on one runner;
+     - that the attempt 1 / rerun logic works under xdist;
+     - the number of collected tests and the per-test duration spread.
+   - Report the projected runner-hours for a full replay. **The full
+     replay needs a separate approval** with that measured cost.
+7. **Fork:** `sahilsamant01/sympy`.
+   - The user creates the fork and accepts the Actions prompt, as for
+     rich.
+   - Only the replay workflow runs; sympy's own workflows are disabled.
+
+**Why not:**
+- **Install each commit with today's unpinned versions:** results would
+  depend on the day each commit ran.
+- **Pin per commit to versions as of that commit's date:** truer to
+  history, but it needs a resolver run per commit and adds noise between
+  base and head.
+- **CI's 10 s timeout:** a shared runner under `-n auto` load would turn
+  slow tests into "failures" that aren't PR-induced.
+- **List and replay in one pass:** we would see failures before the split
+  is fixed, which is the D-010 contamination again.
+- **Skip the smoke run:** rich's first setup failed 9 of 10 installs (bug
+  001); one cheap batch catches that before 1,000+ jobs.
+
+**Open questions for the smoke run to answer:**
+- How long does the suite take with `-n auto` on a 4-core runner?
+- Do any sympy tests fail at *every* commit in the frozen environment?
+  (They would be excluded from labels, since base fails too.)
+
+**As built (2026-12-20):**
+1. **Setup name is `s1`, not `y1`.** Setups are per repo (the ledger key
+   includes `repo_id`), and the ledger and `test_runs` CHECK `s[0-9]*`.
+2. **The xdist "bug" was overstated.**
+   - The tests passed before the fix: workers did write the file, but
+     the controller's write came last and replaced theirs.
+   - So results were not lost in practice. It still relied on ordering
+     luck, so it is fixed by construction: workers no longer record.
+   - A new test checks the cause, not the outcome.
+   - All plugin tests now also run as real `pytest -n 2` subprocesses.
+3. **`mergeguard/repos.py`** holds a `Repo` per upstream.
+   - rich's values are unchanged; a test pins them, including all three
+     setup commits.
+   - Dispatcher, harvester, parser and labeller take `--repo`.
+   - The dispatch and artifact URLs are allowlisted for known repos only.
+4. **The dispatcher refuses** `plan`/`send` for sympy until every listed
+   PR is in `eval_split` (`require_frozen_split`). Smoke picks come from
+   dev PRs only.
+5. **Migration 006** rebuilds `test_runs` to allow installer `pip`.
+   - The runner gained a **rebuild mode**, chosen by a
+     `-- mergeguard: rebuild` first line, and runs it as SQLite's
+     documented procedure: foreign keys off, rebuild,
+     `foreign_key_check` must be empty, then commit.
+   - A deferred-FK attempt failed first: SQLite counts the violations
+     from dropping the table and doesn't un-count them after the rename.
+   - The real database was copied and migrated first: 205 runs, 188,071
+     results and 27 labels came out identical.
+6. **`run_commit.sh`** reads validated per-repo settings, defaulting to
+   rich's.
+   - Its pytest command for rich is unchanged: `tests`, 600 s.
+   - **sympy:** pip into a venv outside the checkout, `-c
+     sympy-constraints.txt`, `-n auto --timeout 60`, a 3,600 s suite
+     limit, and a 90-minute job.
+7. **Constraints:** resolved once with `uv pip compile` for Python 3.14
+   on manylinux, from sympy `requirements-dev.txt` at `cbe4241` plus
+   `mpmath>=1.1.0,<1.5`; 25 pins. Not pinned: the build backend that
+   `pip install .` fetches (setuptools), which builds the package but
+   doesn't run tests.
+8. **Lister:** `--created-from` / `--created-to` (inclusive, UTC days).
+   It stops paging at the first older PR. Search counted 1,148 PRs in
+   the window.
+9. **Tests:** 264 in all. An 18-mutation check caught 18. The first
+   pass missed 3, each a real gap, now covered: sympy dispatch posts to
+   sympy's URL, the lister stops paging, and the artifact fork is
+   allowlisted.

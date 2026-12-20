@@ -68,5 +68,10 @@ class _Recorder:
 def pytest_configure(config):
     report_path = os.environ.get("MERGEGUARD_REPORT")
     only_path = os.environ.get("MERGEGUARD_ONLY")
+    # D-011: under pytest-xdist every worker loads this plugin too. Workers
+    # collect, so they apply the MERGEGUARD_ONLY filter, but only the
+    # controller (no `workerinput`) sees every test's report and writes the file.
+    if hasattr(config, "workerinput"):
+        report_path = None
     if report_path or only_path:
         config.pluginmanager.register(_Recorder(report_path, only_path), "mergeguard-recorder")

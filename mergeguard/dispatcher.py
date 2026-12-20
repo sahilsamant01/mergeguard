@@ -40,19 +40,18 @@ import re
 import sqlite3
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
 
 from mergeguard import db
 from mergeguard.github_client import GitHubClient, NoRedirectHandler, gh_token
+from mergeguard.repos import REPOS, RICH, WORKFLOW_FILE, WORKFLOW_PATH, Repo, Setup
 
-UPSTREAM_REPO = "Textualize/rich"
-FORK = "sahilsamant01/rich"
-WORKFLOW_FILE = "mergeguard-replay.yml"
-WORKFLOW_PATH = f".github/workflows/{WORKFLOW_FILE}"
-DISPATCH_URL = f"https://api.github.com/repos/{FORK}/actions/workflows/{WORKFLOW_FILE}/dispatches"
+# rich's values, kept under their old names; other repos: mergeguard.repos.
+UPSTREAM_REPO = RICH.full_name
+FORK = RICH.fork
+DISPATCH_URL = RICH.dispatch_url
 MAX_JOBS_PER_RUN = 256  # GitHub's matrix limit
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
@@ -60,28 +59,11 @@ Entry = tuple[str, int]  # (sha, pr_number); pr_number 0 = default-branch base c
 Post = Callable[[str, dict], tuple[int, dict | None]]
 RunHead = Callable[[int], str]  # run ID -> fork commit the run used
 
-
-@dataclass(frozen=True)
-class Setup:
-    name: str  # s1, s2, ... (the ledger CHECKs this shape)
-    commit: str | None  # fork commit holding the workflow and scripts; None = not deployed
-    note: str
-
-    @property
-    def ref(self) -> str:
-        return f"mergeguard-{self.name}"  # tag in the fork pointing at `commit`
-
-
-# Append only. The last entry is the only one ever dispatched.
-SETUPS: tuple[Setup, ...] = (
-    Setup("s1", "4df5b6ddceb1c19b7e8d6ee3a1165e82ea9ac30f", "Poetry 2.5.3; retired, see docs/bugs/001"),
-    Setup("s2", "473e23c5c4d00e811b002868498c4a60b6bea268", "Poetry 1.8.5; retired, also refuses stale locks"),
-    Setup("s3", "a9ff4ad001dc0c91c3f308435920450ba3990fda", "Poetry 1.3.1 as rich's CI pinned (D-007 amendment)"),
-)
+SETUPS = RICH.setups
 
 
 def current_setup() -> Setup:
-    return SETUPS[-1]
+    return RICH.current_setup()
 
 
 class DispatchError(RuntimeError):
@@ -123,7 +105,9 @@ def needed_commits(
     return [(sha, pr) for sha, pr in rows]
 
 
-def smoke_batch(conn: sqlite3.Connection, repo_id: int, needed: list[Entry], size: int = 10) -> list[Entry]:
+def smoke_batch(
+    conn: sqlite3.Connection, repo_id: int, needed: list[Entry], size: int = 10, dev_only: bool = False
+) -> list[Entry]:
     """A hand-picked first batch that exercises the paths a green trial can't.
 
     It takes:
@@ -133,6 +117,7 @@ def smoke_batch(conn: sqlite3.Connection, repo_id: int, needed: list[Entry], siz
     - each of those commits' bases.
 
     Unmerged PRs are the likeliest to fail tests or to fail to install.
+    With `dev_only`, PRs in the frozen held-out split are never picked (D-011).
     """
     pr_of = dict(needed)
     chosen: dict[str, int] = {}
@@ -146,9 +131,10 @@ def smoke_batch(conn: sqlite3.Connection, repo_id: int, needed: list[Entry], siz
         SELECT p.number, COUNT(c.sha) AS n FROM pull_requests p
         JOIN pr_commits c ON c.repo_id = p.repo_id AND c.pr_number = p.number
         WHERE p.repo_id = ? AND p.merged = 0
+          AND (? = 0 OR p.number IN (SELECT pr_number FROM eval_split WHERE repo_id = p.repo_id AND split = 'dev'))
         GROUP BY p.number ORDER BY (COUNT(c.sha) > 1) DESC, p.number DESC
         """,
-        (repo_id,),
+        (repo_id, int(dev_only)),
     ).fetchall()
     took_multi = False
     for number, n_commits in prs:
@@ -234,14 +220,14 @@ def build_payload(setup: Setup, entries: list[Entry]) -> dict:
 
 def send(
     conn, repo_id: int, setup: Setup, run_head: RunHead, entries: list[Entry], post: Post,
-    batch_id: str, now: str,
+    batch_id: str, now: str, repo: Repo = RICH,
 ) -> int:
     """Claim, POST, check the run's fork commit, record. Returns the GitHub Actions run ID."""
     if setup.commit is None:
         raise DispatchError(f"setup {setup.name} has no fork commit yet; deploy it and fill in SETUPS")
     entries = validate_entries(entries)
     _claim(conn, repo_id, setup, entries, batch_id, now)  # IntegrityError here = already claimed
-    status, body = post(DISPATCH_URL, build_payload(setup, entries))  # an exception leaves rows pending
+    status, body = post(repo.dispatch_url, build_payload(setup, entries))  # an exception leaves rows pending
     if not 200 <= status < 300:
         _mark(conn, repo_id, setup, batch_id, "failed", None, now)
         message = (body or {}).get("message", "") if isinstance(body, dict) else ""
@@ -263,19 +249,19 @@ def send(
     return run_id
 
 
-def record_existing_run(conn, repo_id, setup, entries, run_id, client, batch_id, now) -> None:
+def record_existing_run(conn, repo_id, setup, entries, run_id, client, batch_id, now, repo: Repo = RICH) -> None:
     """Record commits dispatched outside this tool (the step-4 trial), after checking.
 
     The run must belong to the replay workflow and have run on the setup's
     fork commit, and every SHA must appear in one of its job names.
     """
     entries = validate_entries(entries)
-    run = client.get(f"/repos/{FORK}/actions/runs/{run_id}")
+    run = client.get(f"/repos/{repo.fork}/actions/runs/{run_id}")
     if run.status != 200 or run.body.get("path") != WORKFLOW_PATH:
-        raise DispatchError(f"run {run_id} is not a {WORKFLOW_FILE} run in {FORK}")
+        raise DispatchError(f"run {run_id} is not a {WORKFLOW_FILE} run in {repo.fork}")
     if run.body.get("head_sha") != setup.commit:
         raise DispatchError(f"run {run_id} did not run on setup {setup.name} ({setup.commit})")
-    jobs = client.get(f"/repos/{FORK}/actions/runs/{run_id}/jobs", params={"per_page": 100}).body
+    jobs = client.get(f"/repos/{repo.fork}/actions/runs/{run_id}/jobs", params={"per_page": 100}).body
     job_names = {j["name"] for j in jobs["jobs"]}
     missing = [sha for sha, _ in entries if f"replay {sha}" not in job_names]
     if missing:
@@ -293,8 +279,8 @@ def record_existing_run(conn, repo_id, setup, entries, run_id, client, batch_id,
 
 
 def post_dispatch(url: str, payload: dict, token_provider: Callable[[], str] = gh_token) -> tuple[int, dict | None]:
-    """POST a workflow dispatch. Refuses every URL except DISPATCH_URL."""
-    if url != DISPATCH_URL:
+    """POST a workflow dispatch. Refuses every URL except a known repo's dispatch URL."""
+    if url not in {r.dispatch_url for r in REPOS.values()}:
         raise ValueError(f"refusing to POST to {url!r}")
     request = urllib.request.Request(
         url,
@@ -334,15 +320,32 @@ def _batch_id(label: str) -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + f"-{label}"
 
 
-def _repo_id(conn) -> int:
-    row = conn.execute("SELECT repo_id FROM repos WHERE full_name = ?", (UPSTREAM_REPO,)).fetchone()
+def _repo_id(conn, repo: Repo) -> int:
+    row = conn.execute("SELECT repo_id FROM repos WHERE full_name = ?", (repo.full_name,)).fetchone()
     if not row:
-        raise DispatchError(f"{UPSTREAM_REPO} is not in the database; run the PR lister first")
+        raise DispatchError(f"{repo.full_name} is not in the database; run the PR lister first")
     return row[0]
 
 
-def _print_status(conn, repo_id) -> None:
-    setup = current_setup()
+def require_frozen_split(conn, repo_id: int, repo: Repo) -> None:
+    """D-011: for a repo listed after D-010, nothing is replayed before every PR is in the frozen split."""
+    if not repo.split_before_replay:
+        return
+    missing = conn.execute(
+        "SELECT COUNT(*) FROM pull_requests p WHERE p.repo_id = ? AND NOT EXISTS"
+        " (SELECT 1 FROM eval_split s WHERE s.repo_id = p.repo_id AND s.pr_number = p.number)",
+        (repo_id,),
+    ).fetchone()[0]
+    total = conn.execute("SELECT COUNT(*) FROM eval_split WHERE repo_id = ?", (repo_id,)).fetchone()[0]
+    if total == 0 or missing:
+        raise DispatchError(
+            f"{repo.full_name}: the PR split is not frozen ({missing} PR(s) not in it, {total} in it); "
+            "freeze it first: python -m mergeguard.labeller --repo " + repo.full_name + " --freeze-only"
+        )
+
+
+def _print_status(conn, repo_id, repo: Repo = RICH) -> None:
+    setup = repo.current_setup()
     counts = conn.execute(
         "SELECT setup, state, COUNT(*) FROM replay_dispatches WHERE repo_id = ?"
         " GROUP BY setup, state ORDER BY setup, state",
@@ -360,9 +363,9 @@ def _print_status(conn, repo_id) -> None:
         print(f"  {s} run {run_id}  batch {batch}  {state}  {n} commit(s)")
 
 
-def _from_setup(conn, repo_id, old: str, setup: Setup) -> list[Entry]:
+def _from_setup(conn, repo_id, old: str, setup: Setup, repo: Repo = RICH) -> list[Entry]:
     """Commits dispatched under an older setup and not yet claimed under `setup`."""
-    if old == setup.name or old not in {s.name for s in SETUPS}:
+    if old == setup.name or old not in {s.name for s in repo.setups}:
         raise DispatchError(f"--from-setup must name an older setup, not {old!r}")
     return [(sha, pr) for sha, pr in conn.execute(
         "SELECT sha, pr_number FROM replay_dispatches WHERE repo_id = ? AND setup = ?"
@@ -372,9 +375,9 @@ def _from_setup(conn, repo_id, old: str, setup: Setup) -> list[Entry]:
     )]
 
 
-def _run_head(client: GitHubClient) -> RunHead:
+def _run_head(client: GitHubClient, repo: Repo = RICH) -> RunHead:
     def head(run_id: int) -> str:
-        run = client.get(f"/repos/{FORK}/actions/runs/{run_id}", cache_missing=False).body
+        run = client.get(f"/repos/{repo.fork}/actions/runs/{run_id}", cache_missing=False).body
         if run.get("path") != WORKFLOW_PATH:
             raise DispatchError(f"run {run_id} is not a {WORKFLOW_FILE} run")
         return run["head_sha"]
@@ -397,30 +400,34 @@ def _main() -> None:
     rec.add_argument("--run-id", type=int, required=True)
     rec.add_argument("--commits-json", type=Path, required=True)
     parser.add_argument("--db", default=str(db.DEFAULT_PATH))
+    parser.add_argument("--repo", default=RICH.full_name, choices=sorted(REPOS))
     args = parser.parse_args()
 
+    repo = REPOS[args.repo]
     conn = db.init_db(args.db)
-    repo_id = _repo_id(conn)
-    setup = current_setup()
+    repo_id = _repo_id(conn, repo)
+    setup = repo.current_setup()
 
     if args.command == "status":
-        _print_status(conn, repo_id)
+        _print_status(conn, repo_id, repo)
     elif args.command == "record":
         entries = [(c["sha"], c["pr"]) for c in json.loads(args.commits_json.read_text())]
-        record_existing_run(conn, repo_id, setup, entries, args.run_id, GitHubClient(), "manual", _now())
+        record_existing_run(conn, repo_id, setup, entries, args.run_id, GitHubClient(), "manual", _now(), repo)
         print(f"recorded {len(entries)} commit(s) as dispatched in run {args.run_id}")
-        _print_status(conn, repo_id)
+        _print_status(conn, repo_id, repo)
     else:
+        require_frozen_split(conn, repo_id, repo)
         require_clean_ledger(conn, repo_id)
-        run_head = _run_head(GitHubClient())
+        run_head = _run_head(GitHubClient(), repo)
         one_shot = bool(args.smoke or args.from_setup)
         for i in range(1 if one_shot else args.max_batches):
             needed = needed_commits(conn, repo_id, setup, retry_failed=args.retry_failed)
             if args.from_setup:
-                entries = _from_setup(conn, repo_id, args.from_setup, setup)
+                entries = _from_setup(conn, repo_id, args.from_setup, setup, repo)
                 label = f"redo-{args.from_setup}"
             elif args.smoke:
-                entries, label = smoke_batch(conn, repo_id, needed, args.smoke), "smoke"
+                entries = smoke_batch(conn, repo_id, needed, args.smoke, dev_only=repo.split_before_replay)
+                label = "smoke"
             else:
                 entries, label = needed[: args.batch_size], "batch"
             if not entries:
@@ -432,9 +439,9 @@ def _main() -> None:
             if args.command == "plan":
                 break
             batch_id = _batch_id(f"{setup.name}-{label}")
-            run_id = send(conn, repo_id, setup, run_head, entries, post_dispatch, batch_id, _now())
-            print(f"  -> dispatched as run {run_id}: https://github.com/{FORK}/actions/runs/{run_id}")
-        _print_status(conn, repo_id)
+            run_id = send(conn, repo_id, setup, run_head, entries, post_dispatch, batch_id, _now(), repo)
+            print(f"  -> dispatched as run {run_id}: https://github.com/{repo.fork}/actions/runs/{run_id}")
+        _print_status(conn, repo_id, repo)
     conn.close()
 
 

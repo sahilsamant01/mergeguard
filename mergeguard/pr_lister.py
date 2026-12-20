@@ -15,6 +15,7 @@ counted by reason, never truncated.
 from __future__ import annotations
 
 import argparse
+import re
 import sqlite3
 import statistics
 from collections import Counter
@@ -28,6 +29,7 @@ from mergeguard.github_client import GitHubClient, urllib_fetch
 # rich renamed its default branch from master to main in 2026; PRs from
 # before the rename target `master`.
 TARGET_BRANCHES = frozenset({"main", "master"})
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MAX_PR_COMMITS = 250  # GitHub's cap on /pulls/{n}/commits
 MAX_COMPARE_FILES = 300  # GitHub's cap on files in /compare
 STATUS_MAP = {
@@ -96,8 +98,13 @@ def _parse(ts: str) -> datetime:
 # --- gathering (reads GitHub through the cached client) ----------------------
 
 
-def iter_target_prs(client, repo: str, summary: Summary, page_size: int = 100):
-    """Yield closed PRs newest-first, de-duplicated, that target a default branch."""
+def iter_target_prs(client, repo: str, summary: Summary, page_size: int = 100, window=None):
+    """Yield closed PRs newest-first, de-duplicated, that target a default branch.
+
+    With window = (first_day, last_day) as YYYY-MM-DD, only PRs created on
+    those days (UTC) are yielded; listing stops at the first older PR, since
+    the list is sorted by creation time, newest first.
+    """
     seen: set[int] = set()
     page = 1
     while True:
@@ -115,6 +122,13 @@ def iter_target_prs(client, repo: str, summary: Summary, page_size: int = 100):
                 continue
             seen.add(p["number"])
             summary.prs_seen += 1
+            if window is not None:
+                day = p["created_at"][:10]
+                if day > window[1]:
+                    summary.skipped["after_window"] += 1
+                    continue
+                if day < window[0]:
+                    return
             if p["base"]["ref"] not in TARGET_BRANCHES:
                 summary.skipped["other_target_branch"] += 1
                 continue
@@ -205,11 +219,23 @@ def write_pr(conn: sqlite3.Connection, repo_id: int, pr: dict, rows: list[dict])
 # --- orchestration -----------------------------------------------------------
 
 
-def collect(client, conn: sqlite3.Connection, repo: str, limit: int, page_size: int = 100) -> Summary:
+def _window(created_from: str | None, created_to: str | None) -> tuple[str, str] | None:
+    if created_from is None and created_to is None:
+        return None
+    if not (created_from and created_to and _DAY.match(created_from) and _DAY.match(created_to)):
+        raise ValueError("a window needs both created_from and created_to as YYYY-MM-DD")
+    return created_from, created_to
+
+
+def collect(
+    client, conn: sqlite3.Connection, repo: str, limit: int | None, page_size: int = 100,
+    created_from: str | None = None, created_to: str | None = None,
+) -> Summary:
+    window = _window(created_from, created_to)
     summary = Summary()
     default_branch = client.get(f"/repos/{repo}").body["default_branch"]
     repo_id = ensure_repo(conn, repo, default_branch)
-    for pr in iter_target_prs(client, repo, summary, page_size=page_size):
+    for pr in iter_target_prs(client, repo, summary, page_size=page_size, window=window):
         try:
             rows = gather_pr(client, repo, pr)
         except SkipPR as skip:
@@ -222,7 +248,10 @@ def collect(client, conn: sqlite3.Connection, repo: str, limit: int, page_size: 
             summary.commits_per_pr.append(len(rows))
             summary.files_per_commit += [len(r["files"]) for r in rows]
             summary.bases.update(r["base_sha"] for r in rows)
-        if summary.prs_kept + sum(v for k, v in summary.skipped.items() if k != "other_target_branch") >= limit:
+        uncounted = ("other_target_branch", "after_window")
+        if limit is not None and summary.prs_kept + sum(
+            v for k, v in summary.skipped.items() if k not in uncounted
+        ) >= limit:
             break
     return summary
 
@@ -230,7 +259,9 @@ def collect(client, conn: sqlite3.Connection, repo: str, limit: int, page_size: 
 def _main() -> None:
     parser = argparse.ArgumentParser(prog="python -m mergeguard.pr_lister")
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--limit", type=int, default=100, help="PRs targeting the default branch")
+    parser.add_argument("--limit", type=int, default=None, help="at most N PRs targeting the default branch")
+    parser.add_argument("--created-from", metavar="YYYY-MM-DD", help="window start (with --created-to)")
+    parser.add_argument("--created-to", metavar="YYYY-MM-DD", help="window end, inclusive")
     parser.add_argument("--db", default=str(db.DEFAULT_PATH))
     args = parser.parse_args()
 
@@ -242,7 +273,10 @@ def _main() -> None:
         return urllib_fetch(url, headers)
 
     conn = db.init_db(args.db)
-    s = collect(GitHubClient(fetch=counting_fetch), conn, args.repo, args.limit)
+    if args.limit is None and args.created_from is None:
+        parser.error("give --limit, or a --created-from/--created-to window")
+    s = collect(GitHubClient(fetch=counting_fetch), conn, args.repo, args.limit,
+                created_from=args.created_from, created_to=args.created_to)
     print(f"repo:               {args.repo}")
     print(f"PRs seen:           {s.prs_seen}")
     print(f"PRs kept:           {s.prs_kept}  (merged {s.merged}, not merged {s.prs_kept - s.merged})")

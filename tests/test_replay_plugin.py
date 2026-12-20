@@ -5,6 +5,7 @@ directory. No rich code and no PR code is ever run by these tests.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -46,9 +47,17 @@ def test_param(value):
 """
 
 
-@pytest.fixture
-def run(pytester, monkeypatch, tmp_path):
-    """Run pytest on TOY_TESTS with the plugin; return {nodeid: record}."""
+REPLAY_DIR = Path(__file__).resolve().parent.parent / "replay"
+
+
+@pytest.fixture(params=["serial", "xdist"])
+def run(request, pytester, monkeypatch, tmp_path):
+    """Run pytest on TOY_TESTS with the plugin; return {nodeid: record}.
+
+    Every test using this runs twice: once in-process, and once as a real
+    `pytest -n 2` subprocess (D-011: sympy's CI runs under pytest-xdist, where
+    each worker also loads the plugin).
+    """
     pytester.makepyfile(test_toy=TOY_TESTS)
     report = tmp_path / "results.jsonl"
 
@@ -58,7 +67,11 @@ def run(pytester, monkeypatch, tmp_path):
             only_file = tmp_path / "only.txt"
             only_file.write_text("".join(f"{n}\n" for n in only))
             monkeypatch.setenv("MERGEGUARD_ONLY", str(only_file))
-        pytester.runpytest_inprocess("-p", "mergeguard_report")
+        if request.param == "serial":
+            pytester.runpytest_inprocess("-p", "mergeguard_report")
+        else:
+            monkeypatch.setenv("PYTHONPATH", str(REPLAY_DIR))
+            pytester.runpytest_subprocess("-p", "mergeguard_report", "-n", "2", "-p", "no:cacheprovider")
         lines = report.read_text().splitlines()
         records = [json.loads(line) for line in lines]
         return {r["nodeid"]: r for r in records}
@@ -100,3 +113,36 @@ def test_without_env_vars_the_plugin_does_nothing(pytester, monkeypatch):
     result = pytester.runpytest_inprocess("-p", "mergeguard_report")
     result.assert_outcomes(passed=1)
     assert not list(pytester.path.glob("*.jsonl"))
+
+
+def test_under_xdist_only_the_controller_writes_the_report(pytester, monkeypatch, tmp_path):
+    """Workers must not write: each would overwrite the file with its own share."""
+    pytester.makepyfile(**{f"test_{i}": f"def test_{i}():\n    pass\n" for i in range(8)})
+    report = tmp_path / "results.jsonl"
+    monkeypatch.setenv("MERGEGUARD_REPORT", str(report))
+    monkeypatch.setenv("PYTHONPATH", str(REPLAY_DIR))
+    pytester.runpytest_subprocess("-p", "mergeguard_report", "-n", "4", "-p", "no:cacheprovider")
+    lines = report.read_text().splitlines()
+    assert len(lines) == 8 and len({json.loads(line)["nodeid"] for line in lines}) == 8
+
+
+def test_under_xdist_workers_never_register_the_recorder(pytester, monkeypatch, tmp_path):
+    """No MERGEGUARD_ONLY here, so workers have nothing to do. (Filtering under xdist
+    is covered by test_only_runs_the_listed_tests[xdist].) The controller happens to
+    write last today, which hid worker writes; this checks the cause, not the luck."""
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    pytester.makeconftest(f"""
+import os, pathlib
+def pytest_sessionfinish(session):
+    wi = getattr(session.config, "workerinput", None)
+    if wi is not None:
+        has = session.config.pluginmanager.get_plugin("mergeguard-recorder") is not None
+        pathlib.Path({str(marks)!r}, wi["workerid"]).write_text(str(has))
+""")
+    pytester.makepyfile(**{f"test_{i}": f"def test_{i}():\n    pass\n" for i in range(4)})
+    monkeypatch.setenv("MERGEGUARD_REPORT", str(tmp_path / "results.jsonl"))
+    monkeypatch.setenv("PYTHONPATH", str(REPLAY_DIR))
+    pytester.runpytest_subprocess("-p", "mergeguard_report", "-n", "2", "-p", "no:cacheprovider")
+    seen = {f.name: f.read_text() for f in marks.iterdir()}
+    assert len(seen) == 2 and set(seen.values()) == {"False"}
