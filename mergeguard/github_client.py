@@ -175,20 +175,36 @@ class GitHubClient:
     # public API
 
     def get(
-        self, path_or_url: str, params: dict[str, Any] | None = None, cache_missing: bool = True
+        self,
+        path_or_url: str,
+        params: dict[str, Any] | None = None,
+        cache_missing: bool = True,
+        cache: bool = True,
     ) -> Response:
         """GET one URL: from disk if seen before, otherwise from GitHub once.
 
         cache_missing=False: a 404 raises instead of being cached. Use it for
         resources that may not be visible yet, such as a run GitHub has just
         created; a cached 404 would be permanent (D-007).
+
+        cache=False: neither read nor write the cache, and only a 200 is
+        accepted. Only for state that changes, such as a run's status (D-008).
         """
         url = canonical_url(path_or_url, params)
         cache_path = self._cache_path(url)
-        if cache_path.exists():
+        if cache and cache_path.exists():
             return self._read_cache(cache_path, url)
 
         status, headers, raw = self._request(url)
+        if not cache:
+            if status != 200:
+                raise GitHubError(f"GET {url} failed: HTTP {status} {_message(raw)}")
+            return Response(
+                from_cache=False, url=url, status=status,
+                fetched_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                headers={k: headers[k] for k in KEPT_HEADERS if k in headers},
+                body=_parse_json(raw, url),
+            )
         if status not in CACHED_STATUSES or (status == 404 and not cache_missing):
             raise GitHubError(f"GET {url} failed: HTTP {status} {_message(raw)}")
         record = {

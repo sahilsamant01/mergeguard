@@ -276,3 +276,36 @@ function, which changes recall.
    Needs the user's go-ahead.
 3. Step 6: the harvester. It must check `setup_sha`, extract zips safely
    (T7) and run within 7 days.
+
+## Session 2026-12-20 (cont.): pilot step 6 DONE (uncommitted)
+**Batches:** the 182 remaining commits were sent under s3 as runs
+50642404412, 50642407360, 50642410352 and 50642413550, each checked
+against the setup. The ledger is s3/dispatched=194, with 0 still needed.
+
+**Harvester (`mergeguard/harvester.py`, D-008 accepted):**
+- 136 tests pass in total.
+- A 13-mutation check caught 12. The 13th, byte counting, is equivalent:
+  `zipfile` already stops at the header size.
+
+**Live harvest of 5 runs:**
+- 194 expected, 194 downloaded and extracted. 0 missing, expired,
+  quarantined or unexpected. It took 5 minutes.
+- A second run downloaded nothing.
+- Every entry is a regular file. The largest zip is 17.7 KB.
+- No sidecar holds a signed URL.
+
+**First look at the results (not labelled yet, that's step 8):**
+- 193 ok, 1 `install_error`.
+  - The error is PR #4251, commit 2/5 (merged PR): it bumps the version to
+    15.1.0 without updating `uv.lock`, so `uv sync --locked` refuses.
+  - It's a genuinely broken intermediate commit. We keep it as
+    `install_error`; no workaround.
+- `lock_stale` = 60, exactly the earlier estimate.
+- 11 commits in 5 PRs (#4001, #4076, #4133, #4142, #4146) have tests that
+  failed and failed again on the rerun. No flaky failures were seen.
+- **Whether these failures are PR-induced** (they pass at the base) is
+  step 8's job.
+
+**Next:** step 7, the parser. It validates `meta.json` and the JSONL
+against a strict schema (`setup_sha` must be the current setup's), then
+loads `test_runs` and `test_results`. Plan it and get approval first.

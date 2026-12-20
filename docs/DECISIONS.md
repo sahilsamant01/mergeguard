@@ -281,3 +281,81 @@ Date: 2026-12-20. Status: ACCEPTED (pilot step 5a approved by the user).
   - one run per commit per setup;
   - dispatching to a tag;
   - checking which fork commit each run used.
+
+## D-008 (ACCEPTED 2026-12-20, built in pilot step 6): Harvester downloads raw zips once, then extracts only expected files
+**Context:**
+- Artifacts are deleted 7 days after each run. Their contents come from
+  jobs that ran PR code, so they are hostile input (THREAT T4, T7).
+- Ad-hoc `gh run download` copies (`data/raw/replay/`) went through gh's
+  extractor, not our controls. They stay as evidence only, and never
+  become data.
+
+**Decision:**
+1. **Which artifacts.** For every ledger row in the current setup with
+   state `dispatched`:
+   - list the run's artifacts with `GitHubClient`
+     (`/actions/runs/{id}/artifacts`; cacheable, since a finished run's
+     list doesn't change);
+   - only once the run is `completed`.
+   - Expect exactly one artifact `replay-<sha>` per ledger SHA, and check
+     its `workflow_run.head_sha` equals the setup's fork commit.
+   - Anything extra is ignored and reported; anything missing or
+     `expired` is reported.
+2. **Download.**
+   - Call `archive_download_url` with the token and **do not follow** the
+     302.
+   - Check the redirect `Location` is https on an allowlisted host
+     (GitHub's artifact storage).
+   - Fetch it **without** the Authorization header.
+   - Stream to disk with a hard cap (10 MB per zip; the biggest seen so
+     far is well under 1 MB).
+   - Save write-once and atomically as
+     `data/raw/artifacts/<run_id>/<sha>.zip` with a `.json` sidecar (URL,
+     size, sha256, fetched_at). An existing zip is never fetched again.
+3. **Extract (in Python's `zipfile`, never a shell `unzip`).** Into
+   `data/raw/artifacts/<run_id>/<sha>/`:
+   - only these names, at the top level: `meta.json`,
+     `results-attempt1.jsonl`, `results-attempt2.jsonl`,
+     `failed-attempt1.txt`, `install.log`, `pytest-attempt1.log`,
+     `pytest-attempt2.log`;
+   - reject the whole zip on any other name, a directory, a symlink (from
+     the mode bits in `external_attr`), an absolute path, `..`, or a
+     duplicate name;
+   - cap each file at 20 MB uncompressed, 50 MB in total, and a
+     compression ratio of 100;
+   - count actual bytes while reading rather than trusting the header
+     sizes.
+   - A rejected zip is kept, but quarantined (reported, never extracted).
+4. **Nothing is parsed or loaded into SQLite here.** Validating
+   `meta.json` and the JSONL against a strict schema, checking
+   `setup_sha`, and filling `test_runs`/`test_results` are step 7.
+5. **CLI:** `python -m mergeguard.harvester [--run-id N]`. It prints, per
+   run, how many artifacts it expected, downloaded, already had, found
+   missing, expired or quarantined.
+
+**Why not:**
+- **`gh run download`:** its extraction rules aren't ours to test, and it
+  puts the token in a subprocess.
+- **Following the redirect with urllib:** it would forward the
+  Authorization header to the storage host (the D-003 lesson).
+- **Extracting everything and filtering afterwards:** the hostile files
+  would already be on disk.
+- **Loading into SQLite during harvest:** it mixes download failures with
+  parse failures; step 7 owns parsing.
+
+**As built (differences from the proposal):**
+- **Storage allowlist:** pinned to `productionresultssa<N>.blob.core.windows.net`,
+  the host observed on the first probe. The 194 downloads used sa6, sa8,
+  sa9, sa15 and sa31.
+- **Digest check:** every zip is checked against the artifact's `digest`
+  (`sha256:…`), which the API returns.
+- **Uncached reads:** `GitHubClient.get(cache=False)` neither reads nor
+  writes the cache. It is used only for the run's status, which changes
+  while a run is going.
+- **Redirect body cap:** the API call's own 302 body is capped at 64 KB.
+- **Mode rule:** a zip entry with no file-type bits is accepted. Python's
+  own `writestr` stores none. Real GitHub zips carry `0o100644`, which is
+  a regular file.
+- **Byte counting:** this is a second layer that can't be reached.
+  Python's `zipfile` stops at the declared size and fails the CRC, which
+  we then reject (tested).

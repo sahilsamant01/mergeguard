@@ -113,6 +113,16 @@ def test_404_can_be_refused_instead_of_cached_for_just_created_resources(tmp_pat
     assert client.get("/repos/o/r/actions/runs/7", cache_missing=False).body == {"id": 7}
 
 
+def test_uncached_get_neither_reads_nor_writes_the_cache(tmp_path, clock):
+    # A run's status changes while it runs; a cached "in_progress" would be permanent.
+    url = f"{API}/repos/o/r/actions/runs/7"
+    fake = FakeGitHub({url: [ok({"status": "in_progress"}), ok({"status": "completed"})]})
+    client = make_client(tmp_path, fake, clock)
+    assert client.get("/repos/o/r/actions/runs/7", cache=False).body["status"] == "in_progress"
+    assert cache_files(tmp_path) == []
+    assert client.get("/repos/o/r/actions/runs/7", cache=False).body["status"] == "completed"
+
+
 def test_404_is_cached_as_a_real_answer(tmp_path, clock):
     fake = FakeGitHub({f"{API}/repos/o/gone": [(404, {}, {"message": "Not Found"})]})
     client = make_client(tmp_path, fake, clock)

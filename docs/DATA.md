@@ -151,3 +151,17 @@ from older setups stay in `data/raw/replay/` as evidence.
   pyproject.toml.
 - `setup_sha`: the fork commit whose scripts ran. The harvester must check
   it equals the current setup's commit.
+
+## Harvested artifacts (pilot step 6, D-008)
+`data/raw/artifacts/<run_id>/` is gitignored and write-once:
+- `<sha>.zip`: the raw download, checked against GitHub's sha256 digest.
+- `<sha>.json`: artifact id, run, sha, setup, size, sha256, storage host,
+  fetched_at. It never holds the signed URL.
+- `<sha>/`: the extracted files. Only these names are allowed:
+  `meta.json`, `results-attempt{1,2}.jsonl`, `failed-attempt1.txt`,
+  `install.log`, `pytest-attempt{1,2}.log`.
+- `<sha>.rejected.txt`: the quarantine reason. That zip is never
+  extracted.
+
+**Only this tree is pilot data.** `data/raw/replay/` holds ad-hoc
+`gh run download` copies kept as evidence only.
