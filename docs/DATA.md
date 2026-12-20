@@ -1,8 +1,9 @@
-# Dataset schema (v1)
+# Dataset schema (v2)
 
 File: `data/mergeguard.sqlite` (gitignored). Created by
 `uv run python -m mergeguard.db init`.
-Source of truth for the schema: `mergeguard/schema.sql`. See also D-001 and
+Source of truth for the schema: `mergeguard/schema.sql` (v1 baseline) plus
+`mergeguard/migrations/NNN_*.sql`. See also D-001 and
 D-002 in DECISIONS.md.
 
 All timestamps are ISO-8601 UTC text, for example `2026-12-20T11:46:29Z`.
@@ -24,6 +25,7 @@ no raw data is touched.
 | `changed_files` | One file changed between `base_sha` and `sha` | (`repo_id`, `base_sha`, `sha`, `path`) |
 | `test_runs` | One pytest invocation at one commit in one environment | `run_id`, unique (`repo_id`, `sha`, `python`, `os`, `attempt`) |
 | `test_results` | One test's outcome within one run | (`run_id`, `nodeid`) |
+| `replay_dispatches` (v2) | One commit claimed for, or sent to, the replay workflow | (`repo_id`, `sha`) |
 
 ### Field notes
 - **`pr_commits.committed_at`:** the time used to order history.
@@ -97,3 +99,30 @@ not `tests/test_align.py::test_x`. That's consistent across commits, so the
 head/base join is unaffected. A selector that compares tests with
 `changed_files.path` must map IDs back to repo paths (to be planned in
 step 7).
+
+## Migrations (decision D-006)
+- `schema.sql` creates v1. Each `migrations/NNN_name.sql` (002, 003, and
+  so on, with no gaps) upgrades by one version.
+- `init_db` validates every file first, then applies the missing ones. Each
+  one runs in a single transaction with its `schema_version` bump.
+- Migration files must not contain `BEGIN`, `COMMIT` or similar; such a
+  file is rejected.
+- **Before migrating a real database,** back it up:
+  `sqlite3 data/mergeguard.sqlite ".backup data/raw/backup/<name>.sqlite"`.
+  There are no down-migrations; roll back by restoring the backup.
+
+| Version | Change | Applied to the real database |
+|---|---|---|
+| 1 | Baseline (pilot step 1) | 2026-12-20 |
+| 2 | `replay_dispatches` ledger (pilot step 5a) | 2026-12-20. Backup at `data/raw/backup/mergeguard-v1-2026-12-20.sqlite` |
+
+### `replay_dispatches` (v2)
+- **States:**
+  - `pending`: claimed before the POST to GitHub. Never resent
+    automatically, because it may already be running.
+  - `dispatched`: GitHub accepted it; `gha_run_id` is set.
+  - `failed`: GitHub rejected it. Resent only on explicit request.
+- **Enforced by the database itself:**
+  - the SHA must be 40 lowercase hex digits;
+  - `gha_run_id` is set exactly when the state is `dispatched`;
+  - at most one row per (repo, sha).

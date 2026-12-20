@@ -3,21 +3,57 @@
 Usage:
     uv run python -m mergeguard.db init [--path data/mergeguard.sqlite]
 
-The schema lives in schema.sql next to this file and is documented in
-docs/DATA.md. This module only applies it once and checks the version on
-every later open, so code never runs against a database shape it does not
-expect.
+The schema is documented in docs/DATA.md and decisions D-002 and D-006:
+- schema.sql creates version 1 (the baseline);
+- migrations/NNN_name.sql upgrade it one version at a time.
+
+Every database, new or old, reaches the latest version along the same
+path. Each migration is applied together with its version bump in one
+transaction, so a database is never left half-upgraded. A database newer
+than this code is refused rather than guessed at.
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
+MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 DEFAULT_PATH = Path("data/mergeguard.sqlite")
+
+_MIGRATION_NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
+# Migration files must not manage transactions themselves: the runner does,
+# so that the schema change and the version bump commit together.
+_TRANSACTION_CONTROL = re.compile(
+    r"^\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b", re.IGNORECASE | re.MULTILINE
+)
+
+
+def migrations(directory: Path | None = None) -> list[tuple[int, Path]]:
+    """Return [(version, file)] in order, numbered 2, 3, 4, ... without gaps."""
+    directory = MIGRATIONS_DIR if directory is None else directory
+    found = sorted(
+        (int(m.group(1)), p)
+        for p in directory.glob("*.sql")
+        if (m := _MIGRATION_NAME.match(p.name))
+    )
+    expected = 2
+    for number, path in found:
+        if number != expected:
+            raise RuntimeError(f"missing migration {expected} (next file is {path.name})")
+        expected += 1
+    return found
+
+
+def latest_version(directory: Path | None = None) -> int:
+    found = migrations(directory)
+    return found[-1][0] if found else 1
+
+
+SCHEMA_VERSION = latest_version()
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -42,28 +78,49 @@ def _current_version(conn: sqlite3.Connection) -> int | None:
     return row[0] if row else None
 
 
-def init_db(path: str | Path) -> sqlite3.Connection:
-    """Create the schema if missing, verify its version, return a connection.
+def _run_script(conn: sqlite3.Connection, script: str) -> None:
+    """Run a script that is one transaction; undo it completely on any error."""
+    try:
+        conn.executescript(script)
+    except sqlite3.Error:
+        conn.rollback()
+        conn.close()
+        raise
 
-    Safe to call repeatedly: an existing database at the right version is
+
+def init_db(path: str | Path) -> sqlite3.Connection:
+    """Create or upgrade the database to the latest version; return a connection.
+
+    Safe to call repeatedly: a database already at the latest version is
     left untouched.
     """
+    # Validate every migration file before touching the database.
+    pending = migrations(MIGRATIONS_DIR)
+    bodies = {}
+    for number, file in pending:
+        body = file.read_text(encoding="utf-8")
+        if _TRANSACTION_CONTROL.search(body):
+            raise RuntimeError(f"{file.name} must not contain transaction statements")
+        bodies[number] = body
+    latest = pending[-1][0] if pending else 1
+
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = connect(path)
     version = _current_version(conn)
     if version is None:
-        try:
-            conn.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
-        except sqlite3.Error:
-            # The script is one transaction; undo any half-applied schema.
-            conn.rollback()
-            conn.close()
-            raise
-    elif version != SCHEMA_VERSION:
+        _run_script(conn, SCHEMA_FILE.read_text(encoding="utf-8"))  # creates version 1
+        version = 1
+    if version > latest:
         conn.close()
         raise RuntimeError(
-            f"{path} has schema version {version}, this code expects "
-            f"{SCHEMA_VERSION}. Migrate or rebuild the database."
+            f"{path} has schema version {version}, this code only knows up to "
+            f"{latest}. Update the code or restore an older backup."
+        )
+    for number in range(version + 1, latest + 1):
+        _run_script(
+            conn,
+            f"BEGIN;\n{bodies[number]}\n;\n"
+            f"UPDATE schema_version SET version = {number};\nCOMMIT;\n",
         )
     return conn
 

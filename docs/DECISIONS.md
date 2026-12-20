@@ -174,3 +174,39 @@ runs the `gh` commands).
   long-stable pytest hooks.
 - `defusedxml` is no longer needed.
 - We test one cell of rich's test matrix (Python × OS), not all of them.
+
+## D-006: Numbered schema migrations; dispatch ledger as schema v2
+Date: 2026-12-20. Status: ACCEPTED (pilot step 5a approved by the user).
+
+**Context:**
+- The dispatcher (5b) must never send the same commit twice and must
+  survive crashes. That needs durable, transactional state.
+- `db.py` refused any version other than 1, so the schema could not grow.
+
+**Decision:**
+- Keep `schema.sql` as the v1 baseline. Add numbered upgrade scripts in
+  `mergeguard/migrations/` (`002_*.sql`, ...).
+- `init_db` applies the missing ones in order. Each script, including its
+  `schema_version` bump, runs in one transaction.
+- A new database takes the same path: v1, then every migration. Only one
+  code path creates the schema.
+- A database newer than the code is refused.
+- v2 adds `replay_dispatches`:
+  - one row per (repo, sha);
+  - state is `pending`, `dispatched` or `failed`;
+  - a CHECK makes a run ID required exactly when the state is
+    `dispatched`;
+  - a CHECK requires the SHA to be 40 lowercase hex digits.
+
+**Why not:**
+- **A JSONL ledger file:** no transactions, so "claim before sending"
+  can't be atomic, and no joins with `test_runs`.
+- **A migration tool (Alembic and similar):** built around an ORM we don't
+  use, and too heavy for a handful of SQL files.
+- **Editing `schema.sql` in place:** existing databases would never
+  receive the change.
+
+**Consequences:**
+- Back up the database before migrating it (done in 5a).
+- Migrations only move forward; there are no down-migrations. Roll back by
+  restoring the backup.

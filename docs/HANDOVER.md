@@ -140,13 +140,48 @@ Step 3 was committed in 4cde8e7.
 
 The first step-5 batch should include known-failing or unmerged commits.
 
-**Not committed yet:** step 4.
+Step 4 was committed in 868c31e.
+
+**Step 5 is split** (approved): 5a is schema v2 plus the migration
+mechanism; 5b is the dispatcher.
+
+**Corrected run count:** **194 unique commits**, not 249.
+- 177 distinct head SHAs, because 30 commits appear in several PRs.
+- 21 bases, 4 of which are also heads.
+- 192 remain after the 2 trial commits.
+
+**Pilot step 5a DONE:**
+- D-006 is accepted.
+- `db.py` now applies numbered migrations from `mergeguard/migrations/`:
+  - it validates the files first (no gaps, no `BEGIN`/`COMMIT` inside);
+  - it wraps each file with its version bump in one transaction;
+  - it refuses a database newer than the code.
+- `002_replay_dispatches.sql` adds the ledger. CHECK constraints cover:
+  - the SHA format;
+  - a run ID being present exactly when the state is `dispatched`;
+  - one row per commit.
+- A design change made while writing it: the runner bumps the version
+  itself, so a migration file can't forget to.
+- 18 new tests; 74 pass in total. A 4-mutation check caught every bug.
+- **Real database migrated to v2.**
+  - Backup: `data/raw/backup/mergeguard-v1-2026-12-20.sqlite`
+    (integrity ok).
+  - Row counts are identical before and after (98 PRs, 228 commits, 802
+    files).
+  - `integrity_check` ok, 0 foreign-key violations.
+
+**Not committed yet:** 5a.
 
 **Waiting on the user:**
-1. Approve committing step 4.
+1. Approve committing 5a.
 2. Answer the open quizzes.
 3. Write docs/LEARNING.md.
 
-**Next step:** pilot step 5, the dispatcher. It sends the 249 SHAs
-(228 heads + 21 bases) in batches, records the run IDs, and must not
-dispatch the same SHA twice. Explain it and get approval first.
+**Next step:** 5b, the dispatcher (plan already approved).
+- Claim, then POST, then record the run ID.
+- `pending` rows are never resent automatically.
+- The POST may only reach the fork's dispatch endpoint.
+- Record the 2 trial commits as dispatched in run 50636469655.
+- The first batch is a hand-picked 10: unmerged heads, their bases, and
+  an intermediate commit.
+- Artifacts expire 7 days after each run, so harvest promptly (step 6).
