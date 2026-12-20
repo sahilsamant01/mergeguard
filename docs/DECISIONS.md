@@ -84,3 +84,51 @@ limits. The token must never be stored or printed.
   reproducible, but it won't see newer data unless the cache is
   deliberately cleared.
 - Errors are never cached, so retries work.
+
+## D-004: PR lister rules for base, time and changed files
+Date: 2026-12-20. Status: ACCEPTED (pilot step 3 approved by the user, 100 PRs).
+
+**Context:** Each PR commit needs:
+- a base to compare against;
+- a timestamp for the leakage cutoff;
+- the files it changed.
+
+Probe facts about rich:
+- 89 of 100 PRs target `master` (the default branch was renamed to `main`
+  in 2026);
+- 16 of 100 were merged;
+- median 1 commit per PR;
+- 22 deleted forks, whose commits are still readable upstream.
+
+**Decision:**
+- **Which PRs:** the newest 100 closed PRs that target `main` or `master`,
+  fetched page by page and de-duplicated by number.
+- **Base:**
+  - Start from the parent of the PR's first commit.
+  - A merge commit inside the branch moves the base to its second parent
+    (the merged-in main commit).
+  - Then ask the compare API for `{base}...{commit}` and store its
+    `merge_base_commit`, which is GitHub's true merge-base.
+  - Never use the current default branch: after a merge, the PR's commits
+    are part of it.
+- **`committed_at`:** the committer date, capped at the PR's `closed_at`.
+  A commit always exists before it's pushed, so this cutoff can only use
+  less history, never future data. The cap defends against fake future
+  dates.
+- **Files:** compare `files`, with this status mapping:
+  - `removed` becomes `deleted`;
+  - `changed` becomes `modified`;
+  - `copied` becomes `added`;
+  - `unchanged` is skipped.
+- **Incomplete data skips the whole PR,** counted by reason, never
+  truncated. This covers:
+  - 250 or more commits, or 300 or more files (API caps);
+  - compare returning 404;
+  - a PR with no commits.
+- **Each PR is written in one transaction,** after all its API data has
+  been gathered.
+
+**Known limitations:**
+- Force-pushed commits are lost.
+- A renamed file's old path is not stored (schema v1).
+- A merge of a non-main branch into the PR would be read as a base move.

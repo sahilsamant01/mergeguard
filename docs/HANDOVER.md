@@ -70,18 +70,37 @@ Step 1 was committed in e73e25d.
 - Facts learned: rich's default branch is `main`, and its repository ID
   is 220809393.
 
-**Not committed yet:** step 2.
+Step 2 was committed in cbe08a4.
+
+**Pilot step 3 DONE (PR lister, 100 PRs approved):**
+- D-004 is accepted.
+- Code is in `mergeguard/pr_lister.py`:
+  - PRs targeting `main` or `master`;
+  - base = first commit's parent, moved by merge-from-main commits, then
+    GitHub's `merge_base_commit`;
+  - `committed_at` = committer date capped at the PR's `closed_at`;
+  - PRs that hit API caps are skipped whole;
+  - one transaction per PR.
+- 13 tests; 45 pass in total. A 4-mutation check caught every bug. (The
+  first try of mutation 3 was a bad mutation that tried to build a
+  billion fake files; it was redone by editing the function source.)
+- Real run on Textualize/rich:
+  - 100 PRs seen, 98 kept (16 merged, 82 not), 2 skipped for having 300+
+    files;
+  - 228 PR commits (median 1 per PR, max 25), 802 changed-file rows;
+  - **only 21 distinct base commits**;
+  - 63 PRs touch tests/, 70 touch rich/;
+  - commits run from 2026-02-08 to 2026-11-07;
+  - 243 network calls; a second run made 0.
+
+**Not committed yet:** step 3.
 
 **Waiting on the user:**
-1. Approve committing step 2.
-2. Answer the open quizzes (feasibility, step 1, step 2).
+1. Approve committing step 3.
+2. Answer the open quizzes.
 3. Write docs/LEARNING.md.
 
-**Next step:** pilot step 3, the PR lister. It lists about 50 recent
-closed rich PRs and all their commits into SQLite, de-duplicating by PR
-number. The plan must cover:
-- how `base_sha` is computed (the merge-base needs either git or the
-  compare API);
-- how `committed_at` is taken.
-
-Explain it and get approval first.
+**Next step:** pilot step 4, the `replay.yml` workflow for the fork.
+That's where untrusted PR code runs, so the plan must cover THREAT.md
+first. The run count to plan for is 228 head commits + 21 bases = 249
+full runs, plus reruns of failures.
