@@ -361,3 +361,32 @@ def test_v2_ledger_rows_become_setup_s1_on_upgrade(tmp_path, monkeypatch):
         (SHA, "s1", "dispatched", 99, "trial", "t0")
     ]
     conn.close()
+
+
+# --- schema v4: provenance columns on test_runs (D-009) -----------------------------
+
+
+def add_provenance_run(conn, **cols):
+    base = {"sha": SHA, "setup": "s3", "installer": "poetry", "lock_stale": 0, "rootdir": "tests"}
+    base.update(cols)
+    conn.execute(
+        "INSERT INTO test_runs (repo_id, sha, python, os, attempt, scope, status, setup, installer, lock_stale, rootdir)"
+        " VALUES (1, :sha, '3.12', 'ubuntu24', 1, 'full', 'ok', :setup, :installer, :lock_stale, :rootdir)",
+        base,
+    )
+
+
+def test_test_runs_accepts_provenance(conn):
+    seed_pr(conn)
+    add_provenance_run(conn)
+    assert conn.execute("SELECT setup, installer, lock_stale, rootdir FROM test_runs").fetchall() == [("s3", "poetry", 0, "tests")]
+
+
+@pytest.mark.parametrize(
+    "col, bad",
+    [("setup", "main"), ("installer", "pip"), ("lock_stale", 2), ("rootdir", "/abs"), ("rootdir", "a/../b"), ("rootdir", "")],
+)
+def test_test_runs_rejects_bad_provenance(conn, col, bad):
+    seed_pr(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        add_provenance_run(conn, **{col: bad})

@@ -359,3 +359,94 @@ Date: 2026-12-20. Status: ACCEPTED (pilot step 5a approved by the user).
 - **Byte counting:** this is a second layer that can't be reached.
   Python's `zipfile` stops at the declared size and fails the CRC, which
   we then reject (tested).
+
+## D-009 (ACCEPTED 2026-12-20, built in pilot step 7): Parser validates each harvested commit strictly, then loads it in one transaction
+**Context:**
+- Step 6 left 194 extracted artifact folders. Their contents were written
+  on runners that ran PR code, so a PR could fake or corrupt them (THREAT
+  T4, T7).
+- `test_runs` has no record of which setup, installer or stale lock
+  produced a row.
+- rich's node IDs are relative to `tests/` (`tests/pytest.ini`).
+  Observed: 188,044 IDs, all `file.py::…` with no `/` in the file part.
+  The longest is 1,321 characters, and all are printable ASCII.
+
+**Decision:**
+1. **Schema v4 (migration 004, `ALTER TABLE ADD COLUMN`; `test_runs` is
+   still empty).** `test_runs` gains:
+   - `setup` (sN);
+   - `installer` (uv|poetry|none);
+   - `lock_stale` (0|1);
+   - `rootdir` (the directory pytest's IDs are relative to, here
+     `tests`).
+
+   The test file is then `rootdir || '/' || file part`; the IDs stay
+   verbatim.
+2. **Strict validation per commit (all checks must pass, otherwise the
+   whole commit is rejected and reported).**
+   - **`meta.json`:**
+     - exactly the known keys, with exact types;
+     - `sha` = folder name = a ledger row of the current setup for this
+       run;
+     - `pr_number` = the ledger's;
+     - `gha_run_id` = the run folder;
+     - **`setup_sha` = the current setup's commit**;
+     - `python` matches `3.12.x`;
+     - attempt statuses come from the known set, and the scope is
+       `full`/`rerun_failed`.
+   - **JSONL:**
+     - each line is a JSON object with exactly `nodeid`, `outcome`,
+       `duration_s`;
+     - `nodeid` is 1–4096 printable characters containing `::`, with no
+       NUL or newline;
+     - `outcome` is in the schema's set;
+     - `duration_s` is a finite number ≥ 0 and not a bool;
+     - no duplicate IDs; at most 100k lines.
+   - **Files present match statuses:**
+     - `ok` must have its results file;
+     - `install_error` must have none;
+     - `results-attempt2.jsonl` exists if and only if
+       `failed-attempt1.txt` is non-empty.
+   - **Consistency (catches some tampering and plugin bugs):**
+     - `failed-attempt1.txt` = attempt 1's failed/error IDs, exactly;
+     - attempt 2's IDs ⊆ that set.
+   - `fetch_ok: false` is a harness failure, not a fact about the commit,
+     so it is reported and not loaded.
+3. **Loading.**
+   - Each commit is one transaction: the attempt-1 row, the attempt-2 row
+     if present, and their `test_results`. All of it lands, or none.
+   - Values are stored only through parameterised SQL.
+   - `python` is stored as major.minor (`3.12`), so head and base runs
+     join even if a runner image patch differs. The full version stays in
+     the raw `meta.json`.
+   - `os` = meta `os` (`ubuntu24`); `collected_at` = now.
+4. **Idempotent and write-once.** A commit whose attempt-1 row already
+   exists is skipped, and never updated.
+5. **`rootdir`.** It is set to `tests` only after checking through the
+   cached API that `tests/pytest.ini` exists at that commit. If it is
+   missing, the commit is rejected rather than guessed.
+6. **CLI:** `python -m mergeguard.parser`. It prints loaded, skipped and
+   rejected counts (with reasons), then the row counts and the outcome
+   totals.
+
+**Why not:**
+- **Rewriting IDs to repo paths at load time:** it loses what pytest
+  actually reported. A stored `rootdir` keeps both.
+- **Loading partially valid commits:** a half-trusted run would quietly
+  bias the labels.
+- **Pydantic or jsonschema:** a new dependency for about 15 fields;
+  hand-written checks are short and fully tested.
+- **The full Python version in `python`:** head/base joins would silently
+  drop pairs after a runner image update.
+
+**As built (additions to the proposal):**
+- **Stricter JSON reading:**
+  - duplicate JSON keys are rejected;
+  - `NaN`/`Infinity` are refused by the JSON reader, and every number is
+    also checked with `math.isfinite`. That makes the reader check
+    equivalent in the mutation test.
+- **Mode consistency:**
+  - `collect_error`/`timeout` may not record a rerun;
+  - attempt 2 can't be an `install_error`.
+- **Write-once key:** a commit counts as loaded once any `test_runs` row
+  exists for (repo, sha, setup).

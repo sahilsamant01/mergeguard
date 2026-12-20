@@ -165,3 +165,22 @@ from older setups stay in `data/raw/replay/` as evidence.
 
 **Only this tree is pilot data.** `data/raw/replay/` holds ad-hoc
 `gh run download` copies kept as evidence only.
+
+### Schema v4 (decision D-009), applied 2026-12-20
+- Backup: `data/raw/backup/mergeguard-v3-2026-12-20.sqlite`.
+- `test_runs` gains:
+  - `setup` (sN);
+  - `installer` (uv|poetry|none);
+  - `lock_stale` (0|1);
+  - `rootdir`.
+- The test file of a result is `rootdir || '/' || substr(nodeid, 1, instr(nodeid, '::') - 1)`.
+- For rich, `rootdir = 'tests'`, set only where `tests/pytest.ini` exists
+  at the commit (checked for all 194).
+- `python` is stored as major.minor (`3.12`). The full version stays in
+  the raw `meta.json`.
+
+**Loaded by `mergeguard.parser` (2026-12-20):**
+- 194 commits; 205 `test_runs` rows (193 ok, 1 install_error, 11
+  reruns).
+- 188,071 `test_results` rows, equal to the raw JSONL line count: 183,192
+  passed, 4,825 skipped, 54 failed, 0 error.

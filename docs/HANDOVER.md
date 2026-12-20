@@ -309,3 +309,34 @@ against the setup. The ledger is s3/dispatched=194, with 0 still needed.
 **Next:** step 7, the parser. It validates `meta.json` and the JSONL
 against a strict schema (`setup_sha` must be the current setup's), then
 loads `test_runs` and `test_results`. Plan it and get approval first.
+
+## Session 2026-12-20 (cont.): pilot step 7 DONE (uncommitted)
+**Parser:**
+- `mergeguard/parser.py` (D-009 accepted) and migration 004 (schema v4:
+  provenance columns on `test_runs`).
+- 200 tests pass. A 16-mutation check caught 15; the 16th (NaN in the
+  JSON reader) is equivalent, because `math.isfinite` catches NaN too.
+
+**Live:**
+- Backup: `data/raw/backup/mergeguard-v3-2026-12-20.sqlite`.
+- 194 commits loaded, with 0 rejected, 0 harness failures and 0 not
+  harvested. A second run skipped all 194.
+- 188,071 result rows, equal to the raw line count. Integrity ok, 0
+  foreign-key violations.
+
+**Preview of the existing `pr_induced_failure` view** (the real labelling
+and report are step 8):
+- 27 failing test cases across 11 head commits in 5 PRs.
+- That is 16 distinct (PR, test) pairs: #4001 = 1, #4076 = 4, #4133 = 2,
+  #4142 = 1, #4146 = 8.
+- All 27 pass at their base. 0 flaky observations.
+- PR #4076 was merged, but 6 of its intermediate commits fail.
+
+**Reality check:** this is about 16–27 failures depending on the counting
+unit. A defensible 99% recall claim needs about 300. rich alone can't
+supply that, so the pilot report must say so.
+
+**Next:** step 8, the labeller and pilot report.
+- Decide the counting unit: test case, test function, or (PR, test).
+- Decide how intermediate commits count.
+- Plan it first.
