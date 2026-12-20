@@ -104,7 +104,7 @@ def gh_token() -> str:
     return token
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
+class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Stop urllib following redirects by itself.
 
     urllib would copy the Authorization header to the redirect target, even
@@ -116,7 +116,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirect)
+_opener = urllib.request.build_opener(NoRedirectHandler)
 
 
 def urllib_fetch(url: str, headers: dict[str, str], timeout: float = 30) -> tuple[int, dict[str, str], bytes]:
@@ -174,15 +174,22 @@ class GitHubClient:
 
     # public API
 
-    def get(self, path_or_url: str, params: dict[str, Any] | None = None) -> Response:
-        """GET one URL: from disk if seen before, otherwise from GitHub once."""
+    def get(
+        self, path_or_url: str, params: dict[str, Any] | None = None, cache_missing: bool = True
+    ) -> Response:
+        """GET one URL: from disk if seen before, otherwise from GitHub once.
+
+        cache_missing=False: a 404 raises instead of being cached. Use it for
+        resources that may not be visible yet, such as a run GitHub has just
+        created; a cached 404 would be permanent (D-007).
+        """
         url = canonical_url(path_or_url, params)
         cache_path = self._cache_path(url)
         if cache_path.exists():
             return self._read_cache(cache_path, url)
 
         status, headers, raw = self._request(url)
-        if status not in CACHED_STATUSES:
+        if status not in CACHED_STATUSES or (status == 404 and not cache_missing):
             raise GitHubError(f"GET {url} failed: HTTP {status} {_message(raw)}")
         record = {
             "url": url,

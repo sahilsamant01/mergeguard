@@ -210,3 +210,74 @@ Date: 2026-12-20. Status: ACCEPTED (pilot step 5a approved by the user).
 - Back up the database before migrating it (done in 5a).
 - Migrations only move forward; there are no down-migrations. Roll back by
   restoring the backup.
+
+## D-007 (ACCEPTED 2026-12-20; installer pin superseded, see amendment): Poetry 1.8.5, and one run per commit per replay setup
+**Context:**
+- Bug 001: Poetry 2.5.3 refuses the stale lock files that rich's CI
+  (Poetry 1.3.1, which only warns) installed without complaint. This
+  affects about 60 of 194 commits.
+- The ledger allows one run per commit, ever. So after any change to the
+  replay setup, nothing can be re-run.
+
+**Decision:**
+1. **Installer.** The workflow pins `pipx install poetry==1.8.5`, the last
+   1.x release (1.3.1 predates Python 3.12). Poetry 1.x installs exactly
+   the locked versions and only warns about a stale hash.
+   - `run_commit.sh` writes a new meta field, `lock_stale`, set when the
+     install log contains Poetry's warning. Those commits can then be
+     analysed separately.
+   - uv commits are unchanged.
+2. **Setup identity.** A *setup* is the fork commit that holds the
+   workflow and scripts. `dispatcher.SETUPS` names each one; only the
+   newest may be dispatched:
+   - `s1` = `4df5b6d` (Poetry 2.5.3), now retired;
+   - `s2` = the commit with this fix.
+3. **Ledger v3** (migration 003, a table rebuild inside the runner's
+   transaction):
+   - `replay_dispatches` gets a `setup TEXT NOT NULL` column, and the
+     primary key becomes (repo_id, sha, setup);
+   - the existing 12 rows become `s1`;
+   - "never twice" now means never twice under the same setup.
+4. **Fail closed on the wrong setup.**
+   - Dispatches go to a tag `mergeguard-s2` instead of the `main` branch.
+   - After each dispatch, the dispatcher fetches the run (cacheable,
+     because run IDs are unique) and compares its `head_sha` with the
+     setup's commit.
+   - On a mismatch the rows are marked `setup_mismatch` (a new state) and
+     sending stops.
+5. **The dataset uses one setup.** Every commit runs under `s2`, including
+   the 3 that worked under `s1`.
+   - `s1` artifacts stay in `data/raw/replay/` as evidence and never
+     enter `test_runs`.
+   - The step-6 harvester will reject runs from any setup other than the
+     current one.
+
+**Why not:**
+- **Re-lock (`poetry lock`):** resolves against today's PyPI. That tests
+  dependency versions the PR never saw, which is time leakage.
+- **Rewrite the lock's content-hash:** tampers with the checked-out input
+  and depends on Poetry's internal hash algorithm.
+- **Drop stale-lock commits:** 31% of commits, all from April 2026 on,
+  which biases a time-ordered held-out set.
+- **Re-run only the 9 failures under s2:** the dataset would mix two
+  installers with no gain; 3 extra jobs cost about 3 runner-minutes, free.
+- **A `--force` flag to resend:** an unrecorded override, which defeats
+  the point of the ledger.
+
+**Verification before any further batch:**
+- One `s2` batch of the 12 already-dispatched commits must show:
+  - all 9 previous failures install;
+  - 1568912d gives the same 939 passed / 25 skipped and the same node IDs
+    as under `s1`;
+  - 034dfa27 gives the same 981 results.
+- If not, stop and reopen bug 001.
+
+**Amendment (ACCEPTED and verified 2026-12-20, setup s3 = fork commit `a9ff4ad`, tag `mergeguard-s3`):**
+- The s2 verification failed: Poetry 1.8.x also errors on stale locks
+  (bug 001, fix 1).
+- **Proposal:** setup s3 pins Poetry 1.3.1, the version rich's CI pinned.
+  The fallback is 1.7.1, the last release that only warns.
+- Everything else in D-007 stands:
+  - one run per commit per setup;
+  - dispatching to a tag;
+  - checking which fork commit each run used.

@@ -185,3 +185,94 @@ mechanism; 5b is the dispatcher.
 - The first batch is a hand-picked 10: unmerged heads, their bases, and
   an intermediate commit.
 - Artifacts expire 7 days after each run, so harvest promptly (step 6).
+
+## Session 2026-12-20 (cont.): pilot step 5b
+**Built (uncommitted):**
+- `mergeguard/dispatcher.py`:
+  - claims, then POSTs, then records;
+  - `pending` blocks further sends;
+  - the POST is locked to the one fork URL;
+  - includes a smoke batch and a `record` command.
+- `tests/test_dispatcher.py`: 16 tests (90 in total pass). A 5-mutation
+  check caught every bug.
+- `NoRedirectHandler` is now public in `github_client.py`.
+
+**Live:**
+- The trial is recorded in the ledger as run 50636469655, after checking
+  GitHub.
+- The smoke batch of 10 went out as run 50637664750, and GitHub returned
+  the run ID directly.
+- Artifacts are in `data/raw/replay/run-50637664750/` (they expire on
+  GitHub on 2026-12-27).
+
+**Result:** 1 commit ok (uv, 981 tests); **9 `install_error`**.
+- See docs/bugs/001-stale-poetry-lock.md.
+- Root cause: Poetry 2.5.3 refuses stale locks that rich's Poetry 1.3.1
+  CI tolerated.
+- This affects about 60 of 194 commits.
+
+**DO NOT send more batches** until the D-007 fix (Poetry 1.8.5, plus a
+re-run mechanism in the ledger) is approved and verified.
+
+**Paths now verified live:** `install_error` and dispatch with a returned
+run ID. **Still unverified:** the rerun of failed tests and the
+PR-ref fetch fallback.
+
+## Session 2026-12-20 (cont.): D-007 built, but its verification failed
+**Built (uncommitted, 104 tests pass, a 6-mutation check caught every
+bug):**
+- Poetry 1.8.5, plus the `lock_stale` and `setup_sha` meta fields.
+- Migration 003: the ledger is keyed (repo, sha, setup), with a
+  `setup_mismatch` state.
+- The dispatcher:
+  - setups are listed in `SETUPS`;
+  - batches go to the tag ref;
+  - each run's fork commit is checked;
+  - new options `--from-setup` and `require_clean_ledger`.
+- `GitHubClient.get(cache_missing=False)`.
+
+**Real database is at v3.** Backup:
+`data/raw/backup/mergeguard-v2-2026-12-20.sqlite`.
+
+**Fork:** setup s2 is commit `473e23c` with tag `mergeguard-s2`. The push
+started no runs.
+
+**Verification run 50640318007:**
+- The setup check worked live.
+- 3 known commits gave identical results.
+- **The same 9 still failed:** Poetry 1.8.x errors too. Only versions up
+  to 1.7.1 warn (checked in Poetry's source).
+
+**Waiting on the user:** approve the D-007 amendment, which is setup s3
+with Poetry 1.3.1 (fallback 1.7.1). **Send no other batches.**
+
+## Session 2026-12-20 (end): bug 001 FIXED with setup s3
+- **Setup s3:**
+  - Poetry 1.3.1, fork commit `a9ff4ad`, tag `mergeguard-s3`;
+  - this is in `dispatcher.SETUPS`; the D-007 amendment is accepted.
+- **Verification run 50641020344:**
+  - all 12 commits ran; all 9 earlier failures install (lock_stale=true);
+  - the 3 known commits are identical across s1, s2 and s3.
+- **First PR-induced failure:**
+  - PR #4146 (unmerged): 8 cases of `test_split_cells_mixed` fail at the
+    head and on the rerun, and pass at base 46cebbb0;
+  - this verifies the rerun path live.
+- **Ledger:** s1=12, s2=12, s3=12, all dispatched. 182 commits are still
+  needed under s3.
+- **Artifacts:** downloaded to `data/raw/replay/run-*`. GitHub deletes
+  them 7 days after each run.
+
+**Still unverified live:** the PR-ref fetch fallback.
+
+**Open question for step 8 (labelling):** count failures per test node ID
+or per test function? The 8 parametrised cases above come from one
+function, which changes recall.
+
+**Not committed:** 5b, D-007 and the docs.
+
+**Next:**
+1. Commit.
+2. Send the remaining 182 commits under s3 in batches of 50.
+   Needs the user's go-ahead.
+3. Step 6: the harvester. It must check `setup_sha`, extract zips safely
+   (T7) and run within 7 days.

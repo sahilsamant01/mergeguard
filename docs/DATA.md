@@ -126,3 +126,28 @@ step 7).
   - the SHA must be 40 lowercase hex digits;
   - `gha_run_id` is set exactly when the state is `dispatched`;
   - at most one row per (repo, sha).
+
+### Schema v3 (decision D-007), applied to the real database 2026-12-20
+- Backup: `data/raw/backup/mergeguard-v2-2026-12-20.sqlite`.
+- **`replay_dispatches`:**
+  - gains `setup` (`s1`, `s2`, …; see `dispatcher.SETUPS`);
+  - the primary key is now (repo_id, sha, setup);
+  - new state `setup_mismatch`: the run used the wrong fork commit, so its
+    results must not be used.
+  - A run ID is required exactly when the state is `dispatched` or
+    `setup_mismatch`.
+
+| Setup | Fork commit | Installer | Status |
+|---|---|---|---|
+| s1 | 4df5b6d | Poetry 2.5.3 | retired (bug 001) |
+| s2 | 473e23c | Poetry 1.8.5 | retired (bug 001) |
+| s3 | a9ff4ad | Poetry 1.3.1, as rich's CI pinned | **current** |
+
+**Rule:** only the current setup's results go into `test_runs`. Artifacts
+from older setups stay in `data/raw/replay/` as evidence.
+
+### New `meta.json` fields (from s2 on)
+- `lock_stale`: Poetry warned that poetry.lock doesn't match
+  pyproject.toml.
+- `setup_sha`: the fork commit whose scripts ran. The harvester must check
+  it equals the current setup's commit.

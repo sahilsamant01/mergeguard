@@ -102,6 +102,17 @@ def test_query_parameter_order_does_not_matter(tmp_path, clock):
     assert len(fake.calls) == 1
 
 
+def test_404_can_be_refused_instead_of_cached_for_just_created_resources(tmp_path, clock):
+    # A run GitHub has just created may briefly 404; caching that would be permanent.
+    url = f"{API}/repos/o/r/actions/runs/7"
+    fake = FakeGitHub({url: [(404, {}, {"message": "Not Found"}), ok({"id": 7})]})
+    client = make_client(tmp_path, fake, clock)
+    with pytest.raises(gc.GitHubError, match="404"):
+        client.get("/repos/o/r/actions/runs/7", cache_missing=False)
+    assert cache_files(tmp_path) == []
+    assert client.get("/repos/o/r/actions/runs/7", cache_missing=False).body == {"id": 7}
+
+
 def test_404_is_cached_as_a_real_answer(tmp_path, clock):
     fake = FakeGitHub({f"{API}/repos/o/gone": [(404, {}, {"message": "Not Found"})]})
     client = make_client(tmp_path, fake, clock)

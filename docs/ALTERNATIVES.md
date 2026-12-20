@@ -30,3 +30,13 @@
 - **pytest-reportlog / pytest-json-report plugins.** Rejected because they
   are extra third-party dependencies injected into each commit's
   environment, and they cover more than we need.
+
+## Dispatch ledger as a JSONL file (rejected, D-006)
+- No transactions, so "claim before sending" can't be atomic.
+- No joins with `test_runs`.
+
+## Fixes for stale Poetry locks (rejected, D-007 and bug 001)
+- **Re-lock:** time leakage.
+- **Rewrite the content-hash:** tampers with input.
+- **Drop the commits:** 31% of commits, a biased sample.
+- **Poetry 1.8.5 (tried as setup s2):** also refuses stale locks.

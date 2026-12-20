@@ -290,12 +290,12 @@ def test_gap_in_migration_numbers_is_rejected(tmp_path, monkeypatch):
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
-def add_dispatch(conn, sha=SHA, state="pending", run_id=None):
+def add_dispatch(conn, sha=SHA, state="pending", run_id=None, setup="s2"):
     conn.execute(
         "INSERT INTO replay_dispatches"
-        " (repo_id, sha, pr_number, batch_id, state, gha_run_id, claimed_at, updated_at)"
-        " VALUES (1, ?, 7, 'b1', ?, ?, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
-        (sha, state, run_id),
+        " (repo_id, sha, setup, pr_number, batch_id, state, gha_run_id, claimed_at, updated_at)"
+        " VALUES (1, ?, ?, 7, 'b1', ?, ?, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+        (sha, setup, state, run_id),
     )
 
 
@@ -303,7 +303,22 @@ def test_ledger_accepts_a_valid_claim_and_rejects_a_second(conn):
     seed_pr(conn)
     add_dispatch(conn)
     with pytest.raises(sqlite3.IntegrityError):
-        add_dispatch(conn)  # same sha claimed twice
+        add_dispatch(conn)  # same sha claimed twice under the same setup
+
+
+def test_ledger_allows_one_more_claim_per_new_setup(conn):
+    seed_pr(conn)
+    add_dispatch(conn, setup="s1", state="dispatched", run_id=1)
+    add_dispatch(conn, setup="s2")  # a new setup allows exactly one more run
+    with pytest.raises(sqlite3.IntegrityError):
+        add_dispatch(conn, setup="s2")
+
+
+@pytest.mark.parametrize("bad_setup", ["", "main", "S2", "2"])
+def test_ledger_rejects_malformed_setup_names(conn, bad_setup):
+    seed_pr(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        add_dispatch(conn, setup=bad_setup)
 
 
 @pytest.mark.parametrize("bad_sha", ["abc", SHA.upper(), SHA[:-1] + "g", SHA + "0"])
@@ -314,9 +329,35 @@ def test_ledger_rejects_malformed_shas(conn, bad_sha):
 
 
 @pytest.mark.parametrize(
-    "state, run_id", [("dispatched", None), ("pending", 123), ("failed", 123), ("sent", None)]
+    "state, run_id",
+    [("dispatched", None), ("setup_mismatch", None), ("pending", 123), ("failed", 123), ("sent", None)],
 )
 def test_ledger_run_id_must_match_state(conn, state, run_id):
     seed_pr(conn)
     with pytest.raises(sqlite3.IntegrityError):
         add_dispatch(conn, state=state, run_id=run_id)
+
+
+def test_v2_ledger_rows_become_setup_s1_on_upgrade(tmp_path, monkeypatch):
+    path = tmp_path / "v2.sqlite"
+    make_v1_database(path)
+    only_002 = write_migrations(
+        tmp_path / "migs", {"002_replay_dispatches.sql": (db.MIGRATIONS_DIR / "002_replay_dispatches.sql").read_text()}
+    )
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", only_002)
+    conn = db.init_db(path)
+    conn.execute(
+        "INSERT INTO replay_dispatches (repo_id, sha, pr_number, batch_id, state, gha_run_id, claimed_at, updated_at)"
+        " VALUES (1, ?, 7, 'trial', 'dispatched', 99, 't0', 't1')",
+        (SHA,),
+    )
+    conn.commit()
+    conn.close()
+    assert version_of(path) == 2
+    monkeypatch.undo()
+    conn = db.init_db(path)
+    assert version_of(path) == db.SCHEMA_VERSION >= 3
+    assert conn.execute("SELECT sha, setup, state, gha_run_id, batch_id, claimed_at FROM replay_dispatches").fetchall() == [
+        (SHA, "s1", "dispatched", 99, "trial", "t0")
+    ]
+    conn.close()
