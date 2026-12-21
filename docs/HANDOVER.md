@@ -661,3 +661,48 @@ still open.
   - `docs/LEARNING.md`;
   - `.env`.
 - Tests: 400 pass.
+
+## Session 2026-12-21 (cont.): D-017 phases 1-2 and amendments A, B built (uncommitted); nothing dispatched
+- **Built:**
+  - the dispatcher sends bases first, with `--only-bases`;
+  - `reconcile`;
+  - `replay_waves.sh` stops on any failure, runs a smoke commit first
+    and has a pace limit;
+  - the `test_sets` and `test_set_freezes` tables;
+  - database v12.
+- **The real data now:**
+  - 471 sympy commits whose runs GitHub cancelled are needed again;
+  - 283 sympy bases still needed, starting with the top base, which
+    unlocks 20 heads;
+  - `d016-recall-scored` holds 27 sympy and 43 rich commits;
+  - ts2 holds the 112 sympy held-out heads waiting for their bases.
+- **Phase 0 is still the user's:** find out why GitHub blocked the sympy
+  fork. Nothing is sent before that.
+- **After phase 0, Phase A would be:**
+  `bash scripts/replay_waves.sh sympy/sympy 1 171 --only-bases` (one run
+  a day, bases only). It starts with a 1-commit smoke run.
+- Tests: 424 pass.
+
+## Session 2026-12-21 (cont.): fork disabled by GitHub; D-018 risk score built and frozen (uncommitted)
+- **Sympy fork:**
+  - Billing shows $50.90 gross and $50.90 included discount, so
+    **$0 is billed**. Public repos on standard runners are free.
+  - A 1-commit smoke dispatch was refused with HTTP 422 "Actions has
+    been disabled for this repository". No run started.
+  - That commit (`1991693a`) is now `failed` in the ledger; send it
+    again with `--retry-failed`.
+  - **The user is to contact GitHub Support.** Nothing is sent to the
+    sympy fork until they reply.
+- **D-018 built:**
+  - `risk.py` (frozen, digest pinned), `risk_report.py`, and the
+    reports `risk-dev-{sympy,rich}.md`.
+  - **Result:** on dev, the score ranks failing commits at about random
+    level, and the gate adds no recall over S1 while costing time.
+    Nothing was retuned.
+- **Next:**
+  - **decided:** the risk score is a label only and the gate is off;
+    selection is S1 alone;
+  - then step 6, the GitHub App.
+- **Uncommitted:** D-017 phases 1-2 with amendments A and B, plus D-018.
+- Tests: 490 pass.
+

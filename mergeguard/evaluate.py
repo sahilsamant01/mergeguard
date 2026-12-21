@@ -57,6 +57,8 @@ _HELDOUT_KEY = object()
 class Changed:
     path: str
     change_type: str  # added | modified | deleted | renamed
+    additions: int = 0  # line counts, for the risk score (D-018); the selectors ignore them
+    deletions: int = 0
 
 
 @dataclass(frozen=True)
@@ -144,8 +146,8 @@ def load_commits(conn, repo_id: int, split: str = "dev", *, _key: object = None)
             continue
         prs = frozenset(p for p in member[sha] if pr_split[p] == split)
         base = bases[(sha, min(prs))]  # a commit in several PRs: the lowest-numbered PR's base
-        changed = tuple(Changed(p, t) for p, t in conn.execute(
-            "SELECT path, change_type FROM changed_files WHERE repo_id = ? AND sha = ? AND base_sha = ? ORDER BY path",
+        changed = tuple(Changed(p, t, a, d) for p, t, a, d in conn.execute(
+            "SELECT path, change_type, additions, deletions FROM changed_files WHERE repo_id = ? AND sha = ? AND base_sha = ? ORDER BY path",
             (repo_id, sha, base),
         ))
         prefix = _prefix(rootdir)

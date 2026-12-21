@@ -1454,3 +1454,388 @@ toward nothing. Whichever way it goes, the curve is the result.
      (41.5% → 24.4%).
 5. **Held-out is spent.** Any later selector change is measured on new
    data only.
+
+## D-017 (ACCEPTED 2026-12-21; phases 1-2 and amendments A, B built; phases 3-5 wait on phase 0): More data: unblock, unlock existing heads, then a fresh test set
+**Context (measured 2026-12-21):**
+- **The aim:** a 99% recall claim needs about 300 test-set failing
+  commits. We have 4 per repo, and that held-out set is spent (D-016).
+- **The sympy replay stopped at 1,036 dispatched commits.**
+  - 2026-12-21 00:15 UTC: GitHub blocked the fork ("repository
+    invocation blocked"), and the last 4 runs were cancelled after
+    6.5 h.
+  - The fork's Actions setting now reads enabled. The cause is unknown:
+    no message has been checked yet.
+  - The ledger shows 256 `failed`; 3,067 commits are still needed under
+    s1.
+- **Heads are wasted without their base:**
+  - 506 sympy heads have a full run, but only 82 are labelable.
+  - **171 missing base commits would make 424 heads labelable** (312 in
+    dev PRs, 112 in held-out PRs). One base alone unlocks 20 heads, and
+    26 bases unlock at least 5 each.
+  - The dispatcher orders by sha, so it never prioritised bases (bug,
+    noted in HANDOVER).
+  - `replay_waves.sh` also ignores a failed harvest and keeps
+    dispatching (must-fix, HANDOVER).
+- **Cost:**
+  - the median sympy job is 17.9 min;
+  - Actions minutes are free on public repos, so there's no money cost,
+    but heavy use is what got the fork blocked;
+  - 56 GB of disk is free (the database is 1.5 GB).
+- **Yield:** 14.6% of labelable sympy commits have a PR-induced failure.
+  - New sympy PRs: about 130 a month, with 3.5 heads each.
+  - The PR list ends at 2026-10-31.
+- **Exact 95% bound if every failure is caught:** n = 16 → 82.9%,
+  60 → 95.1%, 120 → 97.5%, 300 → 99.0%.
+
+**Decision (in order; each phase stops for the user before the next):**
+
+0. **Unblock safely (user first).**
+   - **The user:**
+     - checks the GitHub notification and email for the fork-block
+       message;
+     - if none, asks GitHub Support whether replaying a project's own
+       test suite in a public fork is acceptable and at what pace.
+   - **No dispatch** until the reason is known. If GitHub says this use
+     is not acceptable, the replay plan stops here, and Phase 3 (other
+     runners) is the fallback.
+1. **Fix the replay tools (code, tested; no dispatch):**
+   - `needed_commits` orders **bases first**, ranked by how many
+     already-run heads each one unlocks. Heads come after, grouped by
+     PR, so a PR's heads and its base land together.
+   - `--only-bases` sends unlocking bases only.
+   - `replay_waves.sh` stops when the harvester or parser fails, never
+     just the dispatcher. It also gets a **pace limit** (default: at
+     most 2 runs of 256 commits a day, and the user can lower it). It
+     checks first with a 1-commit smoke run after any block.
+   - **Ledger:** the 256 `failed` from the block are re-sent only
+     through the existing `--retry-failed` path.
+2. **Freeze test set 2 before any new data arrives** (migration 011,
+   `test_sets(name, repo_id, sha)`, insert-only):
+   - `d016-scored`: the 139 sympy + 43 rich commits D-016 scored. They
+     can never count again.
+   - **`ts2`, defined by rule now and filled as labels appear:**
+     - **(a)** heads of held-out PRs not in `d016-scored`;
+     - **(b)** heads of PRs created after the current list's end
+       (`2026-10-31T21:56:06Z`) up to a cut fixed at listing time.
+
+     The "freshest" part (b) is listed only after this decision is
+     accepted, and its PRs are frozen in `eval_split` as a new split,
+     `fresh`, before any of them is replayed.
+   - **S1 stays frozen.** ts2 is scored once, by the D-016 machinery
+     extended to a named test set: one run per (repo, test set), same
+     guards.
+3. **Phase A, unlock existing sympy heads.**
+   - Send the 171 bases, about 51 runner-hours, about 3 h at 20 jobs
+     in parallel, as 1 run of 171 commits under the pace limit.
+   - **Expected:** about 46 new dev failing commits and **about 16 in
+     ts2(a)**.
+   - Harvest, parse, relabel, then report counts only (no ts2
+     identities).
+4. **Phase B, a fresh sympy test set.**
+   - List sympy PRs from 2026-11-01 to the cut. This is cached GitHub
+     API use, within the rate limit.
+   - Freeze them as `fresh`, then replay their heads and bases: about
+     200 PRs, about 800 commits, about 240 runner-hours, at least 2
+     paced days.
+   - **Expected:** roughly 100 failing commits, though the yield may
+     not hold.
+   - **ts2 ≈ 120 → a bound near 97.5% if all are caught.** That's still
+     short of 99%, and it's stated as such.
+5. **Phase C (later, a separate decision): new repos as test sets.**
+   - S1 has no repo-specific parameters, so a whole repo it has never
+     seen is a valid test set.
+   - Each new repo needs its own pilot (setup, lock files, timeouts) and
+     must be chosen for a slow suite and high yield.
+   - It's the realistic route past 300 alongside sympy.
+
+**Not doing:**
+- **The 3,067 remaining old sympy heads** (about 915 runner-hours).
+  They add dev data, but nothing to the test set. They're deferred
+  unless dev data is needed for a new selector.
+- **More rich:** its 4 s suite makes savings meaningless.
+- **Self-hosted or paid runners:** these cost money and need asking
+  first (CONSTRAINTS). Mentioned only as the fallback if GitHub refuses.
+
+**Why not:**
+- **Resume the old wave script as is:** it dispatches in sha order
+  (bases late), and it continued after a failed harvest.
+- **Re-use D-016 held-out commits:** they're spent by design.
+- **Mix the newly labelled held-out heads into a re-run of D-016:**
+  `heldout_runs` refuses it, rightly. They go to ts2 instead, with the
+  caveat that they share PRs with D-016's commits.
+- **Pick ts2 after seeing the labels:** that would be selection on the
+  outcome. The rule is fixed here first.
+
+**Downloads in this plan (approval needed):**
+- run logs and result artifacts for about 1,000 commits, about the same
+  size per commit as the existing harvest;
+- a fresh sympy PR listing.
+
+**As built (2026-12-21), phases 1 and 2 only. Nothing was dispatched.**
+1. **Dispatcher:**
+   - `needed_commits` puts bases first, ranked by how many already-run
+     heads (attempt 1, ok) each one unlocks.
+   - Heads follow: first those whose base has run or is claimed, each
+     group ordered by PR number, then sha.
+   - `send --only-bases` added, and `status` prints "bases still
+     needed".
+   - sympy: 245 bases still needed out of 3,067 commits.
+2. **`scripts/replay_waves.sh` rewritten:**
+   - It stops on any failed step: listing runs, harvester, dispatcher,
+     parser.
+   - It starts with a 1-commit smoke run, which must conclude
+     `success`.
+   - The pace limit defaults to 2 runs a day, and the batch size is
+     1–256.
+   - `--only-bases` passes through.
+   - It's tested with fake `gh`, `python` and `sleep`, so nothing is
+     sent.
+3. **Migration 011 `test_sets`:** insert-only. Backup:
+   `data/raw/backup/mergeguard-v10-2026-12-21.sqlite`.
+   - `mergeguard/testsets.py` freezes `d016-scored` only if the
+     held-out commit count still equals what D-016 scored.
+   - **Frozen:** sympy 139, rich 43.
+   - The `ts2` rule is in code.
+4. **Deviation:** new PRs for Phase B will be frozen into `eval_split`
+   as `heldout` (rows can be added; they are newer than every listed PR)
+   rather than as a new split `fresh`. That avoids rebuilding a frozen
+   table. ts2 is defined by `d016-scored`, not by split name.
+5. **Tests:** 417 pass. Mutation check: 16 of 17. The miss is
+   equivalent: a failed smoke dispatch is still stopped by the next
+   "not dispatched" check.
+
+**Amendment A (APPROVED 2026-12-21, built): commits that were dispatched but
+cancelled before running.**
+- **The problem:**
+  - GitHub's block cancelled 4 runs. 473 commits have ledger state
+    `dispatched` but no result.
+  - `needed_commits` skips `dispatched` forever, so they're never sent
+    again. They include sympy's top base (it unlocks 20 heads).
+- **Proposal:**
+  - **A new ledger state, `cancelled`** (migration).
+  - **A command `dispatcher reconcile`** sets
+    `dispatched → cancelled` only when all of these hold:
+    - GitHub reports the run's conclusion as `cancelled`;
+    - the commit's job in that run did not conclude `success`;
+    - there is no `test_runs` row for the commit.
+  - `--retry-cancelled` re-sends those, like `--retry-failed`.
+- **At-most-once still holds for results:** a commit with any result is
+  never re-sent. A commit whose job finished but wasn't harvested is not
+  touched.
+
+**Amendment B (APPROVED 2026-12-21, built): what `d016-scored` excludes.**
+- **The problem:** 112 of the 139 sympy commits D-016 scored had no base
+  run, so D-016 could not label them. Their test time counted, but their
+  recall was never judged. Rich: all 43 were labelable.
+- **As frozen, ts2 excludes all 139,** so phase A would add **nothing**
+  to ts2 rather than the planned ~16. The plan's ts2(a) estimate
+  contradicted its own rule; I missed this when drafting.
+- **Proposal:** freeze a second, narrower set, `d016-recall-scored`.
+  - It holds the commits that were labelable when D-016 ran: 27 sympy,
+    43 rich. The labelability rule is fixed in code before any base
+    runs.
+  - ts2 then excludes only those.
+  - **Why it's sound:** S1 is frozen, and no one has seen a label for
+    those 112 commits, since none could exist.
+  - **The cost:** ts2 shares PRs with D-016, which is stated as a
+    caveat.
+- **The alternative:** keep the strict rule. Then ts2 comes from new PRs
+  (Phase B) only, about 100 expected.
+
+**Amendments A and B, as built (2026-12-21):**
+1. **Migration 012:**
+   - The ledger is rebuilt with the new state `cancelled`. A cancelled
+     row drops its run id; the run is kept in the insert-only table
+     `dispatch_cancellations`.
+   - The new table `test_set_freezes` (insert-only) records each frozen
+     set, so a set that froze empty still counts as frozen. It was
+     backfilled for `d016-scored`.
+   - Backup: `data/raw/backup/mergeguard-v11-2026-12-21.sqlite`.
+2. **`dispatcher reconcile` (GET only, with run state never cached):**
+   - sympy: 4 runs checked, **471 commits → `cancelled`**. This matches
+     the 471 that HANDOVER recorded as never run.
+   - 2 were left as dispatched: their jobs succeeded but harvest rejected
+     them (no pytest config).
+   - rich: nothing to do.
+   - **Deviation from the amendment:** there is no `--retry-cancelled`
+     flag. A cancelled commit counts as needed by default, because
+     `reconcile` is already the explicit, evidence-checked step and a
+     second flag would add nothing.
+   - sympy now needs 3,538 commits, 283 of them bases. The top base
+     (`1991693a`, unlocks 20 heads) is first.
+3. **`d016-recall-scored`:** frozen from the commits that had an ok base
+   run when D-016 ran.
+   - The freeze refuses if anything was claimed for replay after D-016,
+     and nothing was.
+   - sympy: **27**; rich: 43.
+   - ts2 now excludes only these. Today it holds the 112 sympy held-out
+     heads that will become labelable once their bases run.
+4. **Tests:** 424 pass. Mutation check: 13 of 13, after one added test
+   (ts2 refused before the recall set is frozen).
+
+## D-018 (ACCEPTED 2026-12-21; built and frozen, dev results below): Step 5 risk score: a fixed, points-based score from change features, written down before looking at dev, measured on dev only
+**Context (measured 2026-12-21):**
+- **Labelable dev commits** (head and base both have an ok attempt-1 run):
+  - rich: 133 commits, **7 with a PR-induced failure**;
+  - sympy: 55 commits, **8 with a PR-induced failure**.
+  - So there are about 15 positives in all. The held-out set is spent
+    (D-016), and new data is blocked (D-017 phase 0: GitHub disabled
+    Actions on the sympy fork).
+- **What the brief asks:** "RISK SCORE. From change features. An LLM may
+  explain the score in plain words, but is not the core logic." Also:
+  beat the simple baseline before adding a model.
+- **Features available without running anything:**
+  - `changed_files`: path, change type, additions and deletions per
+    file;
+  - the static import `Graph` at the base (D-014): how many test files
+    import each changed module;
+  - `pr_commits`: position in the PR;
+  - `pull_requests`: `author_association`.
+- **I have not looked at the features of the 15 failing commits.** Only
+  the counts above were read.
+
+**Decision:**
+1. **No learned model in this step.** 15 positives can't train or
+   validate one, so logistic regression is rejected for now (recorded in
+   ALTERNATIVES). Reconsider once ts2 has labels.
+2. **A transparent points score, with its weights fixed in this entry
+   before any dev measurement,** so nothing is tuned to the 15
+   positives. Per commit (head against its base), clamped to 0-100:
+
+   | feature (non-test `.py` = source) | points |
+   |---|---|
+   | source lines changed (additions + deletions) | 5 x log2(1 + lines), max 40 |
+   | source files changed | 5 each, max 20 |
+   | test files changed (a new test can fail) | 5 each, max 15 |
+   | a changed source file is imported by >= 15% of test files (the S1 hub rule) | 25 |
+   | else, by >= 5% of test files | 10 |
+   | `conftest.py`, `setup.py`, `setup.cfg`, `pyproject.toml`, `tox.ini`, `pytest.ini`, `requirements*`, or `.github/` changed | 20 |
+   | a source file deleted or renamed | 10 |
+   | a changed `.py` file the parser can't read | 10 |
+
+   - Docs and other files add nothing.
+   - **Bands:** low < 20, medium 20-49, high >= 50.
+   - **Output:** the score, the band, and the list of reasons with their
+     points. The reasons are what a later LLM step may put into words.
+     No LLM is used in this step.
+   - **Leakage:** only the diff and the base tree are used. No outcomes,
+     durations or test history are used. A "past failure rate of this
+     file" feature is rejected for now: it needs strict as-of-time
+     handling and has too few events.
+   - **PR risk** (for the GitHub App later) is the risk of the latest
+     head.
+3. **Baselines it must beat on dev:**
+   - (a) source lines changed alone;
+   - (b) files changed alone;
+   - (c) random (exact expectation).
+4. **What gets measured (dev only, per repo, commits counted once):**
+   - **Ranking:** of the dev failing commits, how many fall in the top
+     10%, 25% and 50% of commits by score, for the score and each
+     baseline. Report counts, not percentages alone, with exact 95%
+     bounds.
+   - **Safety gate:** S1, with the full suite forced when the band is
+     high. Report the curve of time saved against failures caught for
+     gate thresholds 30, 50 and 70, next to S1 alone. 50 is the
+     a-priori choice.
+   - **Wording rule:** with about 15 positives, the report describes. It
+     claims nothing. No "predicts" or "accurate" in the report or the
+     README until ts2 scores it.
+5. **Freeze before ts2:** after the dev report, `risk.py`'s SHA-256 is
+   pinned in a test, the same as S1 (D-015). Any weight change after
+   that needs a new DECISIONS entry, and ts2 then scores the frozen
+   version once.
+6. **If the score doesn't beat baseline (a) on dev:** report that
+   plainly. Use the simpler baseline as the risk score, rather than the
+   points score.
+
+**Files:**
+- `mergeguard/risk.py` (features, score, reasons; pure functions over
+  `changed_files` rows and a `Graph`);
+- `tests/test_risk.py`;
+- a risk section in `evaluate.py`, producing
+  `docs/reports/risk-dev-{sympy,rich}.md`;
+- DATA.md, HANDOVER, ALTERNATIVES.
+- No migration: features are computed on the fly.
+
+**Assumptions:**
+- Risk is scored per commit, matching the labels.
+- "Test file" uses the same rule as the selectors.
+- Config files are matched by name anywhere in the tree.
+
+**Rejected (to ALTERNATIVES):**
+- a logistic or tree model now (too few positives);
+- an LLM as the scorer (the brief forbids it);
+- history-based features now (leakage risk, too few events);
+- tuning weights on dev (overfits 15 positives).
+
+**As built (2026-12-21):**
+- **Code:**
+  - `mergeguard/risk.py`: `score(ctx) -> Risk(score, band, reasons)`,
+    `band`, `is_config`, and `gated(threshold)`, which is S1 plus the
+    full suite at or above a threshold. The weights are exactly as in
+    the table above. Each feature's points are rounded to an integer.
+  - **Frozen:** SHA-256 `a6c6746e6143a34015ecc6a56c1b75b0dfa0bbcebebeed56ed2cc05aa92646eb`,
+    pinned in `tests/test_risk.py`.
+  - `mergeguard/risk_report.py` (a deviation from "a section in
+    evaluate.py"): a separate module, so the report can change without
+    moving the frozen digest, and with no import cycle. Run it with
+    `python -m mergeguard.risk_report --repo R`, which writes
+    `docs/reports/risk-dev-{sympy,rich}.md`.
+  - **`evaluate.Changed`** gained `additions` and `deletions` (default
+    0), loaded from `changed_files`. The selectors ignore them. S1's
+    frozen digest is unchanged, because `selector.py` was not touched.
+- **Corrections to the plan:**
+  - The fan-in uses the commit's own import graph (`Context.imports`,
+    the same one S1 uses), not the base's. Both are known at push time.
+  - A commit whose source was never scanned gets the reason "imports
+    not scanned" with 0 points. S1 already runs the full suite for
+    these.
+  - No schema change, so DATA.md has no new version.
+- **Tests:** 490 pass (66 new).
+  - Mutation check: 22 of 23 killed. The one survivor is equivalent:
+    counting tied values as "above the cut" gives the same expectation
+    algebraically.
+  - One test was added after the first pass: only direct importers
+    count toward fan-in.
+
+**Dev results (descriptive, not a claim):**
+
+Failing commits among the top-scored labelable dev commits, with the
+random expectation in brackets:
+
+| repo (labelable, failing) | top 10% | top 25% | top 50% |
+|---|---|---|---|
+| sympy (55, 8): risk score | 1 (0.9) | 1 (2.0) | 5.3 (4.1) |
+| sympy: (a) source lines | 0 | 1 | 4 |
+| rich (133, 7): risk score | 0 (0.7) | 0.6 (1.8) | 2.5 (3.5) |
+| rich: (a) source lines | 0 | 0 | 5.9 |
+
+- **The score does not rank failing commits better than random on
+  dev.** Neither does baseline (a). The failing commits all sit in the
+  middle: 14 of 15 are medium (scores 24-43), and 1 is high (58).
+  Rich's 7 failing commits come from only 2 PRs, so they are not 7
+  independent cases.
+- **The gate adds no recall on dev,** because S1 alone already catches
+  8/8 and 7/7. It only costs time:
+
+  | gate | sympy saved | rich saved |
+  |---|---|---|
+  | S1 alone | 72.3% | 41.5% |
+  | gate at 50 | 60.1% | 40.4% |
+  | gate at 30 | 26.4% | 32.7% |
+  | gate at 70 | 70.3% | 41.5% |
+
+- **Rule 6 applies only in part.** Baseline (a) doesn't beat the score
+  consistently either: it is better on rich at 50%, and worse on sympy.
+  So neither is a working risk ranker on this data.
+- **The weights were not changed after seeing this.** Retuning them on
+  15 dev commits is the overfitting D-018 rules out.
+- **Decided by the user (2026-12-21): label only, gate off.**
+  - The GitHub App (step 6) shows the score, band and reasons as an
+    explained label, never as a prediction.
+  - Test selection is S1 alone. The score never changes which tests
+    run, so `gated()` stays in `risk.py` for the reports only.
+  - `risk.py` is unchanged and its digest still holds.
+  - The gate is reconsidered only if ts2 shows the score ranking
+    failing commits above random, under a new decision entry.
+

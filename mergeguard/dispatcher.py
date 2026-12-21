@@ -22,6 +22,10 @@ How "never twice" works (D-006/D-007 ledger, `replay_dispatches`):
    - accepted, right commit: `dispatched` plus the run ID;
    - accepted, wrong commit: `setup_mismatch` plus the run ID;
    - rejected: `failed` (resent only with --retry-failed).
+5. Later, `reconcile` (D-017 amendment A) turns `dispatched` into `cancelled`
+   when GitHub cancelled the run before the commit's job succeeded and no
+   result exists. A `cancelled` commit is needed again; nothing with a
+   result is ever re-sent.
 
 If the outcome is unknown (network error, no run ID returned, run lookup
 failed), the rows stay `pending`, and every later `send` refuses to run until a human
@@ -74,13 +78,18 @@ class DispatchError(RuntimeError):
 
 
 def needed_commits(
-    conn: sqlite3.Connection, repo_id: int, setup: Setup, retry_failed: bool = False
+    conn: sqlite3.Connection, repo_id: int, setup: Setup, retry_failed: bool = False, only_bases: bool = False
 ) -> list[Entry]:
     """Commits that need a replay under `setup`: PR heads and bases, minus claimed or tested ones.
 
     A commit in several PRs appears once, with its smallest PR number. A
     commit that is both a head and a base keeps its PR number, because
     run_commit.sh can use it to fetch through refs/pull/N/head.
+
+    Order (D-017): a head is labelable only once its base has run, so
+      1. bases, most "unlocks" first: how many already-run heads wait for this base
+      2. heads whose base has run or is claimed, then the rest; each group by PR, then sha
+    `only_bases` keeps step 1 only.
     """
     rows = conn.execute(
         """
@@ -97,12 +106,29 @@ def needed_commits(
               SELECT sha FROM replay_dispatches
               WHERE repo_id = :r AND setup = :setup
                 AND (state != 'failed' OR NOT :retry)
+                AND state != 'cancelled'
           )
         ORDER BY sha
         """,
         {"r": repo_id, "setup": setup.name, "retry": int(retry_failed)},
-    )
-    return [(sha, pr) for sha, pr in rows]
+    ).fetchall()
+    ran = {sha for (sha,) in conn.execute(
+        "SELECT DISTINCT sha FROM test_runs WHERE repo_id = ? AND attempt = 1 AND status = 'ok'", (repo_id,))}
+    claimed = {sha for (sha,) in conn.execute(
+        "SELECT sha FROM replay_dispatches WHERE repo_id = ? AND state IN ('pending', 'dispatched')", (repo_id,))}
+    unlocks: dict[str, int] = {}
+    base_of: dict[str, str] = {}
+    for sha, base in conn.execute("SELECT DISTINCT sha, base_sha FROM pr_commits WHERE repo_id = ?", (repo_id,)):
+        unlocks.setdefault(base, 0)
+        if sha in ran and base not in ran:
+            unlocks[base] += 1
+        base_of.setdefault(sha, base)
+    bases = sorted(((sha, pr) for sha, pr in rows if sha in unlocks), key=lambda e: (-unlocks[e[0]], e[0]))
+    if only_bases:
+        return bases
+    heads = sorted(((sha, pr) for sha, pr in rows if sha not in unlocks),
+                   key=lambda e: (base_of.get(e[0]) not in ran | claimed, e[1], e[0]))
+    return bases + heads
 
 
 def smoke_batch(
@@ -177,7 +203,7 @@ def _claim(conn, repo_id, setup, entries, batch_id, now) -> None:
             retried = conn.execute(
                 "UPDATE replay_dispatches SET state = 'pending', batch_id = ?, pr_number = ?,"
                 " claimed_at = ?, updated_at = ?"
-                " WHERE repo_id = ? AND sha = ? AND setup = ? AND state = 'failed'",
+                " WHERE repo_id = ? AND sha = ? AND setup = ? AND state IN ('failed', 'cancelled')",
                 (batch_id, pr, now, now, repo_id, sha, setup.name),
             ).rowcount
             if not retried:
@@ -187,6 +213,55 @@ def _claim(conn, repo_id, setup, entries, batch_id, now) -> None:
                     " VALUES (?, ?, ?, ?, ?, 'pending', NULL, ?, ?)",
                     (repo_id, sha, setup.name, pr, batch_id, now, now),
                 )
+
+
+_JOB = re.compile(r"^replay ([0-9a-f]{40})$")
+
+
+def reconcile(conn, repo_id: int, setup: Setup, client: GitHubClient, repo: Repo, now: str) -> dict[str, int]:
+    """dispatched -> cancelled, for commits whose run GitHub cancelled before their job succeeded.
+
+    Per commit, all must hold: the run concluded 'cancelled'; its job for the commit did not
+    conclude 'success' (a successful job may simply not be harvested yet); and the commit has
+    no test_runs row at all. Anything else is left exactly as it was.
+    """
+    counts = {"runs checked": 0, "cancelled": 0, "left: job succeeded": 0, "left: run not cancelled": 0}
+    rows = conn.execute(
+        "SELECT d.gha_run_id, d.sha FROM replay_dispatches d WHERE d.repo_id = ? AND d.setup = ?"
+        " AND d.state = 'dispatched'"
+        " AND NOT EXISTS (SELECT 1 FROM test_runs t WHERE t.repo_id = d.repo_id AND t.sha = d.sha)",
+        (repo_id, setup.name),
+    ).fetchall()
+    by_run: dict[int, list[str]] = {}
+    for run_id, sha in rows:
+        by_run.setdefault(run_id, []).append(sha)
+    for run_id, shas in sorted(by_run.items()):
+        counts["runs checked"] += 1
+        run = client.get(f"/repos/{repo.fork}/actions/runs/{run_id}", cache=False).body
+        if run.get("status") != "completed" or run.get("conclusion") != "cancelled":
+            counts["left: run not cancelled"] += len(shas)
+            continue
+        jobs: dict[str, str | None] = {}
+        for job in client.get_all(f"/repos/{repo.fork}/actions/runs/{run_id}/jobs",
+                                  params={"per_page": 100, "filter": "latest"}, items_key="jobs"):
+            m = _JOB.match(job.get("name", ""))
+            if m:
+                jobs[m.group(1)] = job.get("conclusion")
+        with conn:
+            for sha in shas:
+                if jobs.get(sha) == "success":
+                    counts["left: job succeeded"] += 1
+                    continue
+                conn.execute("INSERT INTO dispatch_cancellations VALUES (?, ?, ?, ?, ?, ?)",
+                             (repo_id, sha, setup.name, run_id, jobs.get(sha), now))
+                changed = conn.execute(
+                    "UPDATE replay_dispatches SET state = 'cancelled', gha_run_id = NULL, updated_at = ?"
+                    " WHERE repo_id = ? AND sha = ? AND setup = ? AND state = 'dispatched' AND gha_run_id = ?",
+                    (now, repo_id, sha, setup.name, run_id)).rowcount
+                if changed != 1:
+                    raise DispatchError(f"ledger row for {sha} changed during reconcile")
+                counts["cancelled"] += 1
+    return counts
 
 
 def _mark(conn, repo_id, setup, batch_id, state, run_id, now) -> None:
@@ -359,6 +434,7 @@ def _print_status(conn, repo_id, repo: Repo = RICH) -> None:
     print(f"current setup: {setup.name} ({setup.commit or 'NOT DEPLOYED'}) {setup.note}")
     print("ledger:        " + (", ".join(f"{s}/{st}={n}" for s, st, n in counts) or "empty"))
     print(f"still needed under {setup.name}: {len(needed_commits(conn, repo_id, setup))}")
+    print(f"bases still needed under {setup.name}: {len(needed_commits(conn, repo_id, setup, only_bases=True))}")
     for s, run_id, batch, state, n in runs:
         print(f"  {s} run {run_id}  batch {batch}  {state}  {n} commit(s)")
 
@@ -388,6 +464,7 @@ def _main() -> None:
     parser = argparse.ArgumentParser(prog="python -m mergeguard.dispatcher")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status")
+    sub.add_parser("reconcile", help="mark commits of cancelled runs that never finished as needed again")
     for name in ("plan", "send"):
         p = sub.add_parser(name)
         group = p.add_mutually_exclusive_group(required=True)
@@ -396,6 +473,7 @@ def _main() -> None:
         group.add_argument("--from-setup", metavar="sN", help="re-run what an older setup ran (D-007)")
         p.add_argument("--max-batches", type=int, default=1)
         p.add_argument("--retry-failed", action="store_true")
+        p.add_argument("--only-bases", action="store_true", help="send only base commits, most unlocking first (D-017)")
     rec = sub.add_parser("record")
     rec.add_argument("--run-id", type=int, required=True)
     rec.add_argument("--commits-json", type=Path, required=True)
@@ -410,6 +488,10 @@ def _main() -> None:
 
     if args.command == "status":
         _print_status(conn, repo_id, repo)
+    elif args.command == "reconcile":
+        for k, v in reconcile(conn, repo_id, setup, GitHubClient(), repo, _now()).items():
+            print(f"{k}: {v}")
+        _print_status(conn, repo_id, repo)
     elif args.command == "record":
         entries = [(c["sha"], c["pr"]) for c in json.loads(args.commits_json.read_text())]
         record_existing_run(conn, repo_id, setup, entries, args.run_id, GitHubClient(), "manual", _now(), repo)
@@ -421,7 +503,7 @@ def _main() -> None:
         run_head = _run_head(GitHubClient(), repo)
         one_shot = bool(args.smoke or args.from_setup)
         for i in range(1 if one_shot else args.max_batches):
-            needed = needed_commits(conn, repo_id, setup, retry_failed=args.retry_failed)
+            needed = needed_commits(conn, repo_id, setup, retry_failed=args.retry_failed, only_bases=args.only_bases)
             if args.from_setup:
                 entries = _from_setup(conn, repo_id, args.from_setup, setup, repo)
                 label = f"redo-{args.from_setup}"

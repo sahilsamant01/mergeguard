@@ -351,3 +351,101 @@ def test_send_posts_to_the_repos_own_fork(conn):
 
     dispatcher.send(conn, 1, deployed, head_is(deployed.commit), [(S(1), 10)], post, "b", NOW, repos.SYMPY)
     assert seen == [repos.SYMPY.dispatch_url] and "sahilsamant01/sympy" in seen[0]
+
+
+# --- bases first (D-017) ------------------------------------------------------------------------
+
+
+def ran(c, *shas):
+    for sha in shas:
+        c.execute("INSERT INTO test_runs (repo_id, sha, python, os, attempt, scope, status, setup, rootdir)"
+                  " VALUES (1, ?, '3.14', 'ubuntu24', 1, 'full', 'ok', 's2', '.')", (sha,))
+
+
+def test_bases_come_first_ranked_by_how_many_run_heads_they_unlock(conn):
+    ran(conn, S(1), S(2), S(12), S(11))  # three heads wait for B1, one for B2
+    needed = dispatcher.needed_commits(conn, 1, SETUP)
+    assert needed[:3] == [(B1, 0), (B2, 0), (S(14), 14)]  # x1 is a base (of y1) that unlocks nothing yet
+    assert dispatcher.needed_commits(conn, 1, SETUP, only_bases=True) == needed[:3]
+    assert {sha for sha, _ in needed[3:]} == {S(3), S(15)}
+
+
+def test_a_failed_head_run_does_not_count_as_waiting(conn):
+    conn.execute("INSERT INTO test_runs (repo_id, sha, python, os, attempt, scope, status, setup, rootdir)"
+                 " VALUES (1, ?, '3.14', 'ubuntu24', 1, 'full', 'collect_error', 's2', '.')", (S(11),))
+    ran(conn, S(1))
+    bases = dispatcher.needed_commits(conn, 1, SETUP, only_bases=True)
+    # B2's only head failed to collect, so B2 unlocks nothing and ties with x1 (broken by sha)
+    assert bases == [(B1, 0), (S(14), 14), (B2, 0)]
+
+
+def test_heads_whose_base_ran_or_is_claimed_come_before_the_rest(conn):
+    ran(conn, B1)
+    heads = [sha for sha, pr in dispatcher.needed_commits(conn, 1, SETUP) if sha not in (B2, S(14))]
+    assert heads[:4] == [S(1), S(2), S(3), S(12)] and set(heads[4:]) == {S(11), S(15)}
+    conn.execute("INSERT INTO replay_dispatches (repo_id, sha, setup, pr_number, state, batch_id, claimed_at, updated_at)"
+                 " VALUES (1, ?, 's2', 0, 'pending', 'b', ?, ?)", (B2, NOW, NOW))
+    heads = [sha for sha, pr in dispatcher.needed_commits(conn, 1, SETUP) if sha != S(14)]
+    assert heads[:5] == [S(1), S(2), S(3), S(11), S(12)]  # each group by PR number: 10, 11, 12
+
+
+# --- reconcile cancelled runs (D-017 amendment A) ------------------------------------------------
+
+
+class FakeClient:
+    def __init__(self, runs, jobs):
+        self.runs, self.jobs, self.calls = runs, jobs, []
+
+    def get(self, path, params=None, cache=True, cache_missing=True):
+        self.calls.append(("get", path, cache))
+        return SimpleNamespace(body=self.runs[int(path.rsplit("/", 1)[1])])
+
+    def get_all(self, path, params=None, items_key=None):
+        self.calls.append(("get_all", path))
+        return [{"name": f"replay {sha}", "conclusion": c} for sha, c in self.jobs[int(path.split("/")[-2])].items()]
+
+
+def dispatched(c, run_id, *shas):
+    for sha in shas:
+        c.execute("INSERT INTO replay_dispatches (repo_id, sha, setup, pr_number, batch_id, state, gha_run_id,"
+                  " claimed_at, updated_at) VALUES (1, ?, 's2', 0, 'b', 'dispatched', ?, ?, ?)",
+                  (sha, run_id, NOW, NOW))
+
+
+REPO = SimpleNamespace(fork="me/rich")
+CANCELLED = {"status": "completed", "conclusion": "cancelled"}
+
+
+def test_reconcile_marks_only_unfinished_jobs_of_cancelled_runs(conn):
+    dispatched(conn, 7, S(1), S(2), S(3), S(12))
+    dispatched(conn, 8, S(11))
+    ran(conn, S(12))  # has a result: never touched
+    client = FakeClient({7: CANCELLED, 8: {"status": "completed", "conclusion": "success"}},
+                        {7: {S(1): "cancelled", S(2): "success", S(12): "cancelled"}, 8: {S(11): "success"}})
+    counts = dispatcher.reconcile(conn, 1, SETUP, client, REPO, NOW)
+    assert counts == {"runs checked": 2, "cancelled": 2, "left: job succeeded": 1, "left: run not cancelled": 1}
+    st = states(conn)
+    assert st[S(1)] == st[S(3)] == "cancelled"  # S(3) had no job listed at all
+    assert st[S(2)] == st[S(12)] == st[S(11)] == "dispatched"
+    assert ("get", "/repos/me/rich/actions/runs/7", False) in client.calls  # run state is never cached
+    hist = conn.execute("SELECT sha, gha_run_id, job_conclusion FROM dispatch_cancellations ORDER BY sha").fetchall()
+    assert hist == [(S(1), 7, "cancelled"), (S(3), 7, None)]
+    with pytest.raises(sqlite3.IntegrityError, match="insert-only"):
+        conn.execute("DELETE FROM dispatch_cancellations")
+
+
+def test_reconcile_leaves_runs_still_going(conn):
+    dispatched(conn, 7, S(1))
+    client = FakeClient({7: {"status": "in_progress", "conclusion": None}}, {7: {}})
+    assert dispatcher.reconcile(conn, 1, SETUP, client, REPO, NOW)["left: run not cancelled"] == 1
+    assert states(conn)[S(1)] == "dispatched"
+
+
+def test_cancelled_commits_are_needed_again_and_can_be_claimed(conn):
+    dispatched(conn, 7, S(1))
+    assert S(1) not in dict(dispatcher.needed_commits(conn, 1, SETUP))
+    dispatcher.reconcile(conn, 1, SETUP, FakeClient({7: CANCELLED}, {7: {S(1): "cancelled"}}), REPO, NOW)
+    assert S(1) in dict(dispatcher.needed_commits(conn, 1, SETUP))
+    post = FakePost(body={"workflow_run_id": 9, "html_url": "x"})
+    dispatcher.send(conn, 1, SETUP, GOOD, [(S(1), 10)], post, "b2", NOW)
+    assert states(conn)[S(1)] == "dispatched" and S(1) not in dict(dispatcher.needed_commits(conn, 1, SETUP))

@@ -64,3 +64,17 @@
   it's slower for little saved space.
 - **A full transitive import closure:** measured at 604 of 626 sympy test
   files for almost any module. That's the full suite.
+
+## How the risk score is built (rejected, D-018)
+- **A learned model** (logistic regression or trees): there are 15
+  failing dev commits, from about 12 PRs. That is too few to train and
+  check a model honestly. Reconsider when ts2 has labels.
+- **An LLM as the scorer:** the brief forbids it. An LLM may only
+  explain the score's reasons.
+- **History features** (for example, the past failure rate of a
+  file): they need strict as-of-time joins to avoid leaking the future,
+  and there are too few events.
+- **Tuning the weights on dev:** it fits 15 commits by eye. The weights
+  were fixed in D-018 before scoring, and were kept after the dev
+  result came out at random level.
+

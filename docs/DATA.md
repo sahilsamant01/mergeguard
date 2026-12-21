@@ -267,3 +267,20 @@ from older setups stay in `data/raw/replay/` as evidence.
   - The reports in `docs/reports/heldout-*.md` are rebuilt from this row
     (`--rewrite-report`), never re-scored.
 - Held-out source scanned: rich 43, sympy 139 commits.
+
+### Schema v11 (decision D-017), applied 2026-12-21
+- Backup: `data/raw/backup/mergeguard-v10-2026-12-21.sqlite`.
+- **`test_sets(name, repo_id, sha, added_at)`:** insert-only.
+  - `d016-scored` is frozen: sympy 139, rich 43.
+  - The ts2 rule is in `mergeguard/testsets.py`.
+
+### Schema v12 (decision D-017, amendments A and B), applied 2026-12-21
+- Backup: `data/raw/backup/mergeguard-v11-2026-12-21.sqlite`.
+- **`replay_dispatches` rebuilt** with the state `cancelled`, set only by
+  `dispatcher reconcile`. sympy has 471.
+- **`dispatch_cancellations(repo_id, sha, setup, gha_run_id,
+  job_conclusion, reconciled_at)`:** insert-only history of what was
+  cancelled, and in which run.
+- **`test_set_freezes(name, repo_id, size, frozen_at)`:** insert-only.
+  - `d016-scored`: 139 / 43.
+  - `d016-recall-scored`: 27 / 43.
