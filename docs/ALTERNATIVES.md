@@ -40,3 +40,27 @@
 - **Rewrite the content-hash:** tampers with input.
 - **Drop the commits:** 31% of commits, a biased sample.
 - **Poetry 1.8.5 (tried as setup s2):** also refuses stale locks.
+
+## Labelling timeouts (rejected, D-012)
+- **A duration cut-off (≥ 59.9 s):** a guess. The logs say exactly which
+  tests timed out.
+- **A new `timeout` outcome in `test_results`:** rewrites 7.4M raw rows.
+- **Re-running with a larger timeout:** the fork is blocked, and the logs
+  already answer it.
+- **Dropping the slow tests:** hides real failures in them.
+
+## How the dependencies of a test are found (D-013, D-014)
+- **Selecting node IDs:** needs pytest collection, which runs PR code on
+  the server. Selectors pick test files.
+- **Collection or coverage run locally:** executes PR code on the laptop
+  (THREAT T11).
+  - **Kept as a step-4 option:** per-test coverage recorded *inside*
+    the replay runners, where PR code already runs. That needs new
+    replay runs with coverage switched on, so it waits for Actions to
+    work again.
+- **The GitHub contents API per file:** about 550,000 file reads, far
+  beyond the rate limit.
+- **A blobless partial clone:** each missing blob is a round trip, so
+  it's slower for little saved space.
+- **A full transitive import closure:** measured at 604 of 626 sympy test
+  files for almost any module. That's the full suite.

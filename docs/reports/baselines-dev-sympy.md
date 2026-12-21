@@ -1,6 +1,6 @@
 # Baselines on dev data: sympy/sympy
 
-Generated 2026-12-21T06:27:05Z by `python -m mergeguard.evaluate` from `data/mergeguard.sqlite` (decision D-013). **Dev only.** Held-out is refused by the code, so nothing here is a claim.
+Generated 2026-12-21T07:02:37Z by `python -m mergeguard.evaluate` from `data/mergeguard.sqlite` (decision D-013). **Dev only.** Held-out is refused by the code, so nothing here is a claim.
 
 ## Data
 - 367 dev PR commits with a full attempt-1 run (the time set); 8 of them have a PR-induced failure (the recall set, labels per D-012).
@@ -25,14 +25,22 @@ Time saved is pooled over commits: 1 - (selected test time / full test time). Re
 | C: near L1 | 78.6% | 99.6% | 74 of 367 | 2 of 8 | 25.0% | 8 of 36 | 2 of 10 |
 | C: near L2 | 81.9% | 97.0% | 52 of 367 | 3 of 8 | 37.5% | 9 of 36 | 3 of 10 |
 | C: near L3 | 80.8% | 96.0% | 52 of 367 | 3 of 8 | 37.5% | 9 of 36 | 3 of 10 |
+| D: imports depth 1 | 73.7% | 95.5% | 61 of 367 | 6 of 8 | 75.0% | 13 of 36 | 8 of 10 |
+| D: imports depth 2 | 35.8% | 7.7% | 55 of 367 | 6 of 8 | 75.0% | 33 of 36 | 8 of 10 |
+| D: imports depth 3 | 16.3% | 0.7% | 55 of 367 | 8 of 8 | 100.0% | 35 of 36 | 10 of 10 |
+| D: imports depth 1 + near L2 | 74.1% | 92.8% | 54 of 367 | 6 of 8 | 75.0% | 13 of 36 | 8 of 10 |
 
 With 8 failing commits, one commit moves recall by 12 points. Even 100% here bounds true recall only above 62% (rule of three), and this is dev data the rules were designed next to.
 
-## Fallbacks of the near rule
+## Fallbacks of the path and import rules
 - C: near L0: empty selection 146, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
 - C: near L1: empty selection 54, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
 - C: near L2: empty selection 32, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
 - C: near L3: empty selection 32, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- D: imports depth 1: changed file does not parse 2, empty selection 39, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- D: imports depth 2: changed file does not parse 2, empty selection 33, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- D: imports depth 3: changed file does not parse 2, empty selection 33, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- D: imports depth 1 + near L2: changed file does not parse 2, empty selection 32, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
 
 ## Missed failing commits (dev)
 | strategy | commit | failing tests not selected |
@@ -58,6 +66,10 @@ With 8 failing commits, one commit moves recall by 12 points. Even 100% here bou
 | C: near L3 | `2429844145` | 1 in `sympy/testing/tests/test_code_quality.py` |
 | C: near L3 | `2f20736566` | 17 in `sympy/codegen/tests/test_scipy_nodes.py`, `sympy/integrals/tests/test_heurisch.py`, `sympy/integrals/tests/test_manual.py`, `sympy/physics/mechanics/tests/test_actuator.py`, `sympy/physics/mechanics/tests/test_pathway.py`, `sympy/solvers/ode/tests/test_lie_group.py`, `sympy/solvers/ode/tests/test_ode.py`, `sympy/solvers/tests/test_pde.py`, `sympy/tensor/tests/test_tensor_operators.py` |
 | C: near L3 | `3258585b34` | 1 in `sympy/testing/tests/test_code_quality.py` |
+| D: imports depth 1 | `2429844145` | 1 in `sympy/testing/tests/test_code_quality.py` |
+| D: imports depth 1 | `3258585b34` | 1 in `sympy/testing/tests/test_code_quality.py` |
+| D: imports depth 2 | `2429844145` | 1 in `sympy/testing/tests/test_code_quality.py` |
+| D: imports depth 2 | `3258585b34` | 1 in `sympy/testing/tests/test_code_quality.py` |
 
 ## End-to-end
 Install, checkout and collection are not saved: the median replay job takes 1,076 s, of which pytest is 657 s. Saving a fraction f of test time saves about f x pytest time of the job, so the job-level saving is about 61% of the test-time figure. (Test time is summed per test; under pytest-xdist the wall clock is shorter.)

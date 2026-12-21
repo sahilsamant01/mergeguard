@@ -999,3 +999,166 @@ That is what baselines are for: they set the bar a better selector
    - **No baseline gets near 99% recall** at a useful saving. Step 4 has
      a clear bar. With 8 failing commits, each one is 12.5 points, so
      none of this is a claim.
+
+## D-014 (ACCEPTED 2026-12-21; built, see "As built" below): Baseline D, "tests that import the changed module", from a static import scan
+**Context (measured 2026-12-21 on sympy at the s1 fork snapshot, 626 test files):**
+- **sympy tests import submodules directly.** 625 of 626 test files
+  import `sympy.<sub>...` modules, and none import only top-level
+  `sympy`. So "which tests import this module" has an answer.
+- **Direct importers are few:**
+
+  | changed module | tests that import it directly | that reach it transitively |
+  |---|---|---|
+  | `core/power` | 39 | 604 |
+  | `core/relational` | 113 | 604 |
+  | `simplify/trigsimp` | 18 | 604 |
+  | `printing/pycode` | 3 | 604 |
+  | `utilities/decorator` | 1 | 604 |
+  | `physics/continuum_mechanics/beam` | 1 | 1 |
+
+- **The transitive closure is about the whole suite (604 of 626),** even
+  when the rule "importing `a.b.c` also runs `a/__init__` and
+  `a/b/__init__`" is left out. Counting that rule gives 625 of 626.
+  sympy's library modules import each other so densely that "everything
+  reachable" means "everything". Only a depth limit can make transitive
+  imports selective.
+- **Getting the source:** this needs the source of every replayed
+  commit. sympy is about 193 MB on GitHub and rich about 49 MB; there
+  are 61 GB free.
+
+**Decision:**
+1. **Source: one full bare clone per repo,** `git clone --bare` from
+   github.com into `data/raw/git/<owner>__<repo>.git`.
+   - This is a **download that needs your approval**: about 200 MB for
+     sympy and 50 MB for rich, public repos, no account or API quota
+     (git protocol, not the REST API).
+   - It's never checked out and never executed. Files are read with
+     `git cat-file` as bytes.
+   - It's gitignored like the rest of `data/`.
+2. **Static import scan, `mergeguard/imports.py`:**
+   - For each replayed dev commit: `git ls-tree` lists the `.py`
+     files; each blob is parsed with `ast.parse` only and **never
+     imported or run**.
+   - Parses are cached per blob sha, since most files are unchanged
+     between commits.
+   - Untrusted input: files over 1 MB, or that fail to parse (syntax,
+     recursion or memory errors), are marked unparseable.
+   - **An unparseable test file is always selected; an unparseable
+     changed source file means FULL.**
+   - Imports anywhere in a file count, including inside functions,
+     because lazy imports still run.
+   - Module paths come from the tree, with a `__init__.py` meaning a
+     package. Relative imports are resolved against the file's package.
+   - `from pkg import name` resolves `name` as a submodule if one
+     exists. Otherwise it follows `pkg/__init__.py`'s own from-imports
+     (re-exports) for up to 5 hops. A star import depends on the whole
+     module it names.
+3. **Storage:** migration 008 adds `py_files(repo_id, sha, path, blob)`
+   and `blob_imports(blob, module)`, so the graph for any commit can be
+   rebuilt from the database.
+4. **Selector context grows by one field:**
+   - `Context.imports` maps each test file to the modules it imports,
+     from the commit's own source. That source is known when the PR is
+     pushed, and the App could read it from the API.
+   - Still no outcomes, durations or history.
+5. **Baseline D, as a curve:**
+   - **D1:** changed test files, plus tests that import a changed
+     module directly.
+   - **D2 and D3:** modules reachable within 2 or 3 import edges.
+     "Importing `a.b.c` runs `a/__init__`" counts as an edge only for
+     the parent of the module actually imported, not up the whole
+     chain.
+   - **D1 ∪ near L2:** one point that combines both ideas.
+   - The fallbacks are those of the near rule: inert files, config and
+     other non-Python files, deleted or renamed source, an empty
+     selection.
+   - Same evaluator, same reports, dev only.
+6. **Tests:**
+   - a tiny synthetic git repo built in `tmp_path` with relative,
+     absolute, `from pkg import submodule`, re-export, star and
+     function-level imports, plus a syntax-error file and an oversized
+     file;
+   - selector tests against hand-computed answers;
+   - a mutation check.
+
+**What to expect, before running:** D1 should catch the commits where
+a test imports the changed module directly. The misses that involve
+other packages may still need D2 or D3, and at D3 the saving may fall
+toward nothing. Whichever way it goes, the curve is the result.
+
+**Why not:**
+- **Running pytest's collection, or coverage, locally to get real
+  dependencies:** that executes PR code on the laptop (THREAT T11). Per
+  test coverage would need new replay runs with coverage switched on.
+  That is a step-4 option once Actions works again, and is listed in
+  ALTERNATIVES.
+- **The GitHub contents API per file:** about 1,500 files × 367 commits
+  is far beyond the rate limit, even with caching.
+- **A blobless partial clone:** each missing blob is fetched in its own
+  round trip, so it's slower overall for little saved space.
+- **A full transitive closure:** measured at 604 of 626 test files,
+  which is the full suite with extra steps.
+
+**As built (2026-12-21):**
+1. **Clones:** `data/raw/git/sympy__sympy.git` (228 MB) and
+   `Textualize__rich.git` (51 MB), gitignored.
+   - The default bare clone lacked 363 of 563 replayed sympy commits
+     and 125 of 194 rich ones: unmerged PR commits.
+   - `fetch_missing` fetched every dev commit by sha from the public
+     repo. 0 failed.
+2. **Migration 008:** `source_scans`, `py_files`, `py_blobs`,
+   `blob_imports`. Backup:
+   `data/raw/backup/mergeguard-v7-2026-12-21.sqlite`.
+   - Scan: rich 133 commits in 9 s (381 blobs); sympy 367 commits in
+     53 s (4,273 blobs).
+   - The database is now 1.5 GB.
+3. **Deviation from the plan:** `Context.imports` is the commit's whole
+   import `Graph` (every `.py` file, plus the set of unparseable files),
+   not only the test files' imports. D2 and D3 need the source files'
+   edges too.
+4. **Star re-exports are conservative:** `from .base import *` in a
+   package `__init__` means any name *may* come from `base`, so it
+   counts as an edge. A missed edge could skip a failing test; an extra
+   one only costs time.
+5. **Union with near:** near's "empty selection" adds nothing, rather than
+   forcing FULL. Its real fallbacks are already applied by the import
+   rule. This was found by the mutation check and is tested.
+6. **Unparseable on real data:** 2 sympy blobs, both genuinely broken in
+   their PR commits:
+   - a committed merge-conflict marker in
+     `assumptions/lra_satask.py`;
+   - bad indentation in `parsing/autolev/_listener_autolev_antlr.py`.
+
+   Both changes rightly fell back to FULL.
+7. **Tests:** 363 in all, 25 for the scanner, including a real git repo
+   built in `tmp_path`, hostile input (MemoryError, RecursionError,
+   oversized files, null bytes), symlinks not read as Python, and
+   fetching only validated shas. Mutation check: 21 of 21. The first
+   pass missed 3, each a real gap, now covered:
+   - parser recursion and memory errors;
+   - symlinks;
+   - near's contribution to the union.
+8. **Runtime:** a full sympy evaluation takes about 10 minutes, mostly
+   building 367 import graphs. Caching the reverse graph didn't change
+   it. It runs offline, so this is accepted for now.
+9. **Results on dev (first run; nothing tuned):**
+
+   | strategy | sympy saved | sympy caught | rich saved | rich caught |
+   |---|---|---|---|---|
+   | random 20% / 50% | 80% / 50% | 3.2 / 5.8 of 8 | 79% / 50% | 1.5 / 3.5 of 7 |
+   | near L2 | 82% | 3/8 | 1.5% | 7/7 |
+   | **imports depth 1** | **74%** | **6/8** | 43% | 7/7 |
+   | imports depth 2 | 36% | 6/8 | 15% | 7/7 |
+   | imports depth 3 | 16% | 8/8 | 9% | 7/7 |
+   | imports depth 1 + near L2 | 74% | 6/8 | 1.5% | 7/7 |
+
+   - **On sympy, direct imports beat both random and near clearly:**
+     74% saved with 6/8 caught. Random at the same saving catches about
+     3.8/8 (3.2 at 80% saved, 4.2 at 70%).
+   - D1's two misses are both `test_code_quality.py::test_files`, which
+     **reads files from disk instead of importing them**. It fails on
+     whitespace in any edited file, so no import rule can map it.
+   - Depth 3 catches 8/8 but saves only 16%.
+   - Rich's suite takes 4 s, so its numbers matter only as a check.
+   - **Still dev, still 8 failures:** the rule-of-three bound for 8/8
+     would be about 62%. Nothing here is a claim.

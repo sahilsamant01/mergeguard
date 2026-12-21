@@ -594,3 +594,29 @@ still open.
      `sympy/core`.
   3. Any rule gets designed on dev only.
 - Tests: 338 pass.
+
+## Session 2026-12-21 (cont.): D-014 built: import-based baseline (uncommitted)
+- **Clones:** bare clones of sympy and rich in `data/raw/git/` (user
+  approved the download).
+- **Scanner:** `mergeguard/imports.py` reads each dev commit's `.py`
+  files with `ast.parse` only and stores the imports (migration 008).
+  The evaluator adds baseline D, import depths 1 to 3, plus depth 1
+  combined with near L2.
+- **Headline (sympy dev):**
+  - Direct imports save 74% of test time and catch 6 of 8 failing
+    commits. Random at that saving catches about 3.8, and near catches
+    3.
+  - Both misses are `test_code_quality.py`, which reads every file
+    instead of importing it.
+  - Depth 3 catches 8/8 but saves only 16%.
+- **Ideas for step 4 (design on dev only):**
+  - "always run" tests that read the whole source tree, such as the
+    code-quality check;
+  - co-failure history from earlier commits;
+  - per-test coverage collected inside replay runners, once Actions
+    works.
+- **Still open:**
+  - the user checks for a GitHub message about the sympy fork;
+  - the dispatcher ordering and `replay_waves.sh` fixes;
+  - the user's quiz answers and `docs/LEARNING.md`.
+- Tests: 363 pass.

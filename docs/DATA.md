@@ -234,3 +234,18 @@ from older setups stay in `data/raw/replay/` as evidence.
   blocked, because the dispatcher sends commits in sha order. So only 82
   of 506 replayed heads are labelable. The other heads still count for
   time measurements.
+
+### Schema v8 (decision D-014), applied 2026-12-21
+- Backup: `data/raw/backup/mergeguard-v7-2026-12-21.sqlite`.
+- **`source_scans(repo_id, sha, status ok|missing, scanned_at)`:** which
+  commits' trees were read.
+- **`py_files(repo_id, sha, path, blob)`:** every `.py` file in each
+  scanned tree.
+- **`py_blobs(blob, parsed)`:** one parse per blob. `parsed = 0` means
+  the file is over 1 MB or isn't valid Python.
+- **`blob_imports(blob, seq, level, module, names)`:** the raw import
+  statements. Resolution needs the file's path and tree, so it happens
+  at load time (`mergeguard.imports.load_graph`).
+- **Scanned 2026-12-21:** all dev heads, rich 133 and sympy 367; 4,654
+  blobs, 2 unparseable.
+- **Source:** bare clones in `data/raw/git/`, never checked out.

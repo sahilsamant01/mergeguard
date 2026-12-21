@@ -6,6 +6,7 @@ Usage:
 A selector sees what is known when a PR commit is pushed, and nothing else:
     Context.changed     the commit's changed files against its base (path, change type)
     Context.test_files  the test files present at the commit
+    Context.imports     the commit's static import graph (D-014), or None if its source was not scanned
 It never sees an outcome or a duration. It returns a set of test FILES, or
 FULL with a reason. Files, not node IDs: listing node IDs means collecting,
 and collecting runs PR code, which the MergeGuard server must never do.
@@ -30,11 +31,13 @@ from pathlib import Path
 from typing import Callable
 
 from mergeguard import db
+from mergeguard.imports import Graph, load_graph
 from mergeguard.labeller import REPORT_DIR, commit_split, rule_of_three
 from mergeguard.repos import REPOS
 
 RANDOM_FRACTIONS = (0.05, 0.10, 0.20, 0.30, 0.50, 0.70, 0.90, 1.0)
 NEAR_LEVELS = (0, 1, 2, 3)
+IMPORT_DEPTHS = (1, 2, 3)
 
 
 class HeldOutRefused(RuntimeError):
@@ -54,6 +57,7 @@ class Changed:
 class Context:
     changed: tuple[Changed, ...]
     test_files: frozenset[str]
+    imports: Graph | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -89,10 +93,22 @@ def _prefix(rootdir: str) -> str:
     return "" if rootdir in (".", "") else rootdir.rstrip("/") + "/"
 
 
+def dev_shas(conn, repo_id: int) -> list[str]:
+    """The dev commits the baselines score (also what the import scan reads)."""
+    pr_split = dict(conn.execute("SELECT pr_number, split FROM eval_split WHERE repo_id = ?", (repo_id,)))
+    member: dict[str, set[int]] = defaultdict(set)
+    for pr, sha in conn.execute("SELECT pr_number, sha FROM pr_commits WHERE repo_id = ?", (repo_id,)):
+        member[sha].add(pr)
+    return [sha for (sha,) in conn.execute(
+        "SELECT sha FROM test_runs WHERE repo_id = ? AND attempt = 1 AND status = 'ok' ORDER BY sha", (repo_id,)
+    ) if sha in member and commit_split(member[sha], pr_split) == "dev"]
+
+
 def load_commits(conn, repo_id: int, split: str = "dev") -> list[CommitData]:
     """Every PR head commit of `split` with an ok attempt-1 run, with its labels attached."""
     if split != "dev":
         raise HeldOutRefused("held-out is not scored by the baselines step (D-013)")
+    blob_cache: dict = {}
     pr_split = dict(conn.execute("SELECT pr_number, split FROM eval_split WHERE repo_id = ?", (repo_id,)))
     member: dict[str, set[int]] = defaultdict(set)
     bases: dict[tuple[str, int], str] = {}
@@ -120,7 +136,8 @@ def load_commits(conn, repo_id: int, split: str = "dev") -> list[CommitData]:
         failing = {n: prefix + n.split("::", 1)[0] for (n,) in conn.execute(
             "SELECT DISTINCT nodeid FROM pr_induced_failure WHERE repo_id = ? AND sha = ?", (repo_id, sha)
         )}
-        out.append(CommitData(sha, prs, Context(changed, frozenset(seconds)), dict(seconds), failing))
+        graph = load_graph(conn, repo_id, sha, blob_cache)
+        out.append(CommitData(sha, prs, Context(changed, frozenset(seconds), graph), dict(seconds), failing))
     return out
 
 
@@ -193,6 +210,48 @@ def near(level: int) -> Selector:
                 if len(parts) >= 3:
                     top = "/".join(parts[:2]) + "/"
                     chosen |= {f for f in ctx.test_files if f.startswith(top)}
+        if not chosen:
+            return Selection(None, "empty selection")
+        return Selection(frozenset(chosen), "selected")
+
+    return select
+
+
+def importing(depth: int, with_near: bool = False) -> Selector:
+    """Baseline D (D-014): tests within `depth` import edges of a changed source file.
+
+    Fallbacks are the near rule's, plus: no scanned source, or a changed source file
+    that does not parse. A test file that does not parse is always selected.
+    """
+    near2 = near(2)
+
+    def select(ctx: Context) -> Selection:
+        if ctx.imports is None:
+            return Selection(None, "source not scanned")
+        graph = ctx.imports
+        chosen: set[str] = set()
+        sources: set[str] = set()
+        for c in ctx.changed:
+            kind = classify(c.path)
+            if kind == "inert":
+                continue
+            if kind in ("config", "other"):
+                return Selection(None, f"unmapped file ({kind})")
+            if kind == "test":
+                chosen |= {c.path} & ctx.test_files
+                continue
+            if c.change_type in ("deleted", "renamed"):
+                return Selection(None, "source file deleted or renamed")
+            if c.path in graph.unparseable:
+                return Selection(None, "changed file does not parse")
+            sources.add(c.path)
+        if sources:
+            chosen |= graph.importers_within(sources, depth) & ctx.test_files
+            chosen |= graph.unparseable & ctx.test_files
+        if with_near:
+            extra = near2(ctx)  # its real fallbacks were already handled above; "empty" adds nothing
+            if extra.files is not None:
+                chosen |= extra.files
         if not chosen:
             return Selection(None, "empty selection")
         return Selection(frozenset(chosen), "selected")
@@ -303,6 +362,9 @@ def run_all(commits: list[CommitData]) -> list[Score]:
     scores = [evaluate("A: full suite", full_suite, commits)]
     scores += [evaluate_random(p, commits) for p in RANDOM_FRACTIONS]
     scores += [evaluate(f"C: near L{lvl}", near(lvl), commits) for lvl in NEAR_LEVELS]
+    if any(c.context.imports is not None for c in commits):
+        scores += [evaluate(f"D: imports depth {d}", importing(d), commits) for d in IMPORT_DEPTHS]
+        scores += [evaluate("D: imports depth 1 + near L2", importing(1, with_near=True), commits)]
     return scores
 
 
@@ -355,17 +417,20 @@ def render(repo: str, now: str, commits: list[CommitData], scores: list[Score], 
         + (f"{100 * rule_of_three(failing):.0f}%" if failing and rule_of_three(failing) else "0%")
         + " (rule of three), and this is dev data the rules were designed next to.",
         "",
-        "## Fallbacks of the near rule",
+        "## Fallbacks of the path and import rules",
         *[f"- {s.name}: " + (", ".join(f"{k} {v}" for k, v in sorted(s.fallback_reasons.items())) or "none")
           + f". A \"docs-only runs nothing\" policy (not adopted) would save "
           f"{100 * s.docs_only_fallback_seconds / s.total_seconds:.1f}% more test time."
-          for s in scores if s.name.startswith("C:") and s.total_seconds],
+          for s in scores if s.name.startswith(("C:", "D:")) and s.total_seconds],
         "",
         "## Missed failing commits (dev)",
         "| strategy | commit | failing tests not selected |",
         "|---|---|---|",
     ]
-    for s_name, selector in [(f"C: near L{lvl}", near(lvl)) for lvl in NEAR_LEVELS]:
+    pairs = [(f"C: near L{lvl}", near(lvl)) for lvl in NEAR_LEVELS]
+    if any(c.context.imports is not None for c in commits):
+        pairs += [(f"D: imports depth {d}", importing(d)) for d in IMPORT_DEPTHS]
+    for s_name, selector in pairs:
         for c in commits:
             if not c.failing:
                 continue

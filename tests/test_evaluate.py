@@ -94,11 +94,13 @@ def test_a_heldout_commit_also_in_a_dev_pr_is_scored_as_dev(conn):
     assert "h4" in [c.sha for c in evaluate.load_commits(conn, 1)]
 
 
-def test_a_selector_sees_changed_files_and_test_files_only(commits):
+def test_a_selector_sees_changed_files_test_files_and_imports_only(commits):
     seen = []
     evaluate.evaluate("spy", lambda ctx: seen.append(ctx) or evaluate.Selection(None, "x"), commits)
     assert all(type(ctx) is evaluate.Context for ctx in seen)
-    assert set(evaluate.Context.__dataclass_fields__) == {"changed", "test_files"}
+    # D-014 added the static import graph of the commit's own source; still no outcomes or durations
+    assert set(evaluate.Context.__dataclass_fields__) == {"changed", "test_files", "imports"}
+    assert all(ctx.imports is None for ctx in seen)  # this fixture's source was never scanned
     assert seen[0].test_files == frozenset(FILES)
 
 

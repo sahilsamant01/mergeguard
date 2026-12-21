@@ -1,6 +1,6 @@
 # Baselines on dev data: Textualize/rich
 
-Generated 2026-12-21T06:27:06Z by `python -m mergeguard.evaluate` from `data/mergeguard.sqlite` (decision D-013). **Dev only.** Held-out is refused by the code, so nothing here is a claim.
+Generated 2026-12-21T06:52:24Z by `python -m mergeguard.evaluate` from `data/mergeguard.sqlite` (decision D-013). **Dev only.** Held-out is refused by the code, so nothing here is a claim.
 
 ## Data
 - 133 dev PR commits with a full attempt-1 run (the time set); 7 of them have a PR-induced failure (the recall set, labels per D-012).
@@ -25,14 +25,22 @@ Time saved is pooled over commits: 1 - (selected test time / full test time). Re
 | C: near L1 | 59.6% | 84.3% | 48 of 133 | 7 of 7 | 100.0% | 15 of 15 | 2 of 2 |
 | C: near L2 | 1.5% | 0.0% | 45 of 133 | 7 of 7 | 100.0% | 15 of 15 | 2 of 2 |
 | C: near L3 | 1.5% | 0.0% | 45 of 133 | 7 of 7 | 100.0% | 15 of 15 | 2 of 2 |
+| D: imports depth 1 | 43.0% | 7.3% | 48 of 133 | 7 of 7 | 100.0% | 15 of 15 | 2 of 2 |
+| D: imports depth 2 | 14.7% | 0.0% | 48 of 133 | 7 of 7 | 100.0% | 15 of 15 | 2 of 2 |
+| D: imports depth 3 | 8.6% | 0.0% | 48 of 133 | 7 of 7 | 100.0% | 15 of 15 | 2 of 2 |
+| D: imports depth 1 + near L2 | 1.5% | 0.0% | 45 of 133 | 7 of 7 | 100.0% | 15 of 15 | 2 of 2 |
 
 With 7 failing commits, one commit moves recall by 14 points. Even 100% here bounds true recall only above 57% (rule of three), and this is dev data the rules were designed next to.
 
-## Fallbacks of the near rule
+## Fallbacks of the path and import rules
 - C: near L0: empty selection 27, unmapped file (config) 29. A "docs-only runs nothing" policy (not adopted) would save 11.7% more test time.
 - C: near L1: empty selection 19, unmapped file (config) 29. A "docs-only runs nothing" policy (not adopted) would save 11.7% more test time.
 - C: near L2: empty selection 16, unmapped file (config) 29. A "docs-only runs nothing" policy (not adopted) would save 11.7% more test time.
 - C: near L3: empty selection 16, unmapped file (config) 29. A "docs-only runs nothing" policy (not adopted) would save 11.7% more test time.
+- D: imports depth 1: empty selection 19, unmapped file (config) 29. A "docs-only runs nothing" policy (not adopted) would save 11.7% more test time.
+- D: imports depth 2: empty selection 19, unmapped file (config) 29. A "docs-only runs nothing" policy (not adopted) would save 11.7% more test time.
+- D: imports depth 3: empty selection 19, unmapped file (config) 29. A "docs-only runs nothing" policy (not adopted) would save 11.7% more test time.
+- D: imports depth 1 + near L2: empty selection 16, unmapped file (config) 29. A "docs-only runs nothing" policy (not adopted) would save 11.7% more test time.
 
 ## Missed failing commits (dev)
 | strategy | commit | failing tests not selected |
