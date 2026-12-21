@@ -603,7 +603,8 @@ Date: 2026-12-20. Status: ACCEPTED (pilot step 5a approved by the user).
    - `pytest -n auto -p mergeguard_report`, without slow tests (as CI);
    - **a per-test timeout of 60 s instead of CI's 10 s**, because a
      timeout depends on runner load, which is not what a PR changes;
-   - the `--timeout` value is recorded in `meta.json`.
+   - the `--timeout` value is recorded in `meta.json`. (Corrected by
+     D-012: it is not; it is only in the workflow file and the logs.)
 4. **Make the report plugin xdist-safe:**
    - register the recorder only in the controller
      (`not hasattr(config, "workerinput")`);
@@ -692,3 +693,129 @@ Date: 2026-12-20. Status: ACCEPTED (pilot step 5a approved by the user).
    pass missed 3, each a real gap, now covered: sympy dispatch posts to
    sympy's URL, the lister stops paging, and the artifact fork is
    allowlisted.
+
+## D-012 (ACCEPTED 2026-12-21; built, see "As built" below): Relabel: timeouts and Hypothesis flakiness are not failures; count each commit once
+**Context (measured 2026-12-21, sympy dev labels only; held-out counted, not inspected):**
+1. **Timeouts made false regressions.**
+   - The sympy replay ran `--timeout 60` (D-011). 12 slow tests cross it
+     at random on a loaded runner: `test_beam.py::test_point_cflexure`
+     takes about 56 s when it passes and timed out on 221 of 252 commits.
+   - When a base got lucky and passed, while its head timed out twice,
+     the view called it PR-induced. Example: a PR that only changed
+     `.mailmap`.
+   - Each pytest log has the reason in its short summary:
+     `FAILED <nodeid> - Failed: Timeout (>60.0s) from pytest-timeout.`
+2. **Hypothesis reports its own flakiness.** One dev case failed with
+   `FlakyFailure`: Hypothesis saw the same input both pass and fail.
+3. **What is left is real.** Classifying each of the 21 dev failing
+   commits by the logged reason:
+   - 13 have only timeout or Hypothesis-flaky cases;
+   - 8 have assertion or exception failures that match their change
+     (trigsimp, `power.py`, `Relational`, code-quality whitespace, the
+     pycode printer).
+4. **One commit can belong to several PRs.**
+   - 261 sympy shas (30 rich) appear in more than one PR, for example
+     when a PR is closed and reopened as a new one.
+   - The view returns one row per PR, so commit 2f207365 gives 57 rows for
+     19 failing cases. sympy has 113 rows but 59 distinct
+     (commit, test) cases.
+   - 17 sympy commits sit in both a dev PR and a held-out PR, though none
+     of them has a failure.
+5. **D-011's "As built" is wrong in one claim:** the `--timeout` value
+   is *not* recorded in `meta.json`. It is only in the workflow file and
+   the logs.
+
+**Decision:**
+1. **New table `result_reasons`, migration 007; raw rows stay raw (D-002).**
+   - Columns: `run_id`, `nodeid`, `kind`, `source_line`.
+   - `kind` is one of `timeout` or `hypothesis_flaky`.
+   - The parser fills it from the `FAILED`/`ERROR` short-summary lines of
+     `pytest-attempt*.log`, matched against node IDs it already knows.
+   - A failure with no matching summary line gets no row, so it still
+     counts as a failure: unknown stays the conservative choice. The
+     report gives the count.
+   - Existing commits are backfilled from the logs already on disk, with
+     no new runs.
+2. **Views.**
+   - A head failure counts as PR-induced only if neither attempt has a
+     `result_reasons` row for it.
+   - A base result is already excluded unless it passed or is absent.
+   - New view `indeterminate_failure` lists what was dropped, so a real
+     regression that hangs a test is visible, not hidden.
+3. **Count each commit once.**
+   - The labeller and the coming evaluator key cases by
+     (repo, sha, nodeid), not (PR, sha, nodeid).
+   - PR-level counts still list every PR the commit belongs to.
+4. **Leakage rule for shared commits.**
+   - A commit in any dev PR is dev. Held-out evaluates only commits that
+     appear in no dev PR.
+   - The frozen `eval_split` table is unchanged; this is a rule applied
+     at evaluation time.
+5. **Correct D-011's meta.json claim. Write bug 002** with the timeline,
+   the cause and the evidence queries.
+6. **Regenerate** `docs/reports/pilot-rich.md`. Write
+   `docs/reports/pilot-sympy.md` from the same code: counts only for
+   held-out.
+
+**Expected result (dev, from the measurement above):** sympy drops from
+21 to 8 failing commits. Rich is unchanged at 7, since its tests run in
+milliseconds and none hit a timeout. These numbers get re-checked after
+building, not assumed.
+
+**Why not:**
+- **A duration cut-off (≥ 59.9 s = timeout):** it guesses. The logs say
+  exactly which tests timed out, and a test can fail genuinely at 59.95 s.
+- **Rebuild `test_results` with a new `timeout` outcome:** it means
+  rewriting 7.4M rows and changes raw data. A side table keeps the raw
+  result and the reason apart.
+- **Re-run sympy with a larger timeout:** the fork is blocked, and the
+  logs already hold the answer.
+- **Drop the 12 slow tests from the suite:** that hides tests from the
+  selector's time accounting, and a real regression in them would vanish.
+- **Treat a failure with no summary line as a timeout:** that would skip
+  a test silently, which the constraints forbid.
+
+**Not in this step:** recording the failure reason in the replay plugin
+for future runs, so it doesn't depend on log parsing. That waits until a
+new replay is planned.
+
+**As built (2026-12-21):**
+1. **Migration 007:**
+   - adds `result_reasons` and `reason_scans`;
+   - recreates `pr_induced_failure` and adds `indeterminate_failure`;
+   - is a plain migration, with no rebuild needed.
+2. **Parser:**
+   - `classify_reason` accepts only pytest-timeout's exact wording, or
+     Hypothesis's `FlakyFailure`/`Flaky`.
+   - `read_reasons` matches summary lines against node IDs already
+     validated. Node IDs may contain ` - `.
+   - A test gets a reason only when every summary line for it agrees.
+   - `backfill_reasons` runs at the end of every parser run and is
+     idempotent.
+3. **Found while building:** rich's logs print node IDs from the repo
+   root (`tests/test_x.py::...`), while results use rootdir `tests`. The
+   first backfill reported 54 rich failures with no summary line;
+   matching both forms fixed it (0 now).
+4. **Labeller:**
+   - `Case` is (sha, nodeid) with its PRs; `commit_split()` applies the
+     shared-commit rule.
+   - The report adds an "Excluded as indeterminate" section and
+     log-reading coverage.
+   - The suite-time recommendation was hard-coded for rich; it now
+     depends on the measured time (60 s threshold).
+5. **Real data, re-checked rather than assumed:**
+   - sympy dev went from 21 to **8** failing commits, matching the
+     plan; held-out stays at **4**, with 0 excluded.
+   - rich is unchanged: 7 dev, 4 held-out.
+   - Excluded in sympy dev: 18 timeout cases and 1 Hypothesis case, in
+     13 commits.
+6. **Coverage gap found:**
+   - only 56 of 366 sympy bases ran, so only 82 of 506 heads are
+     labelable;
+   - cause: the dispatcher sends in sha order, not bases first;
+   - must be fixed before any further replay. See HANDOVER.
+7. **Tests:** 291 in all. A 16-mutation check caught 16. The first pass
+   missed 3, each a real gap, now covered:
+   - two failing tests in one commit;
+   - a commit with both a label and an excluded case;
+   - a labelable commit whose other PR is dev.

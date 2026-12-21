@@ -370,3 +370,95 @@ def test_rich_rootdir_marker_is_unchanged():
     client = FakeClient(SimpleNamespace(status=200, body={}))
     assert parser.github_has_ini(client)(SHA) is True
     assert client.asked == [("/repos/Textualize/rich/contents/tests/pytest.ini", {"ref": SHA})]
+
+
+# --- failure reasons from pytest's short summary (D-012) -----------------------------------
+
+TIMEOUT_MSG = "Failed: Timeout (>60.0s) from pytest-timeout."
+
+
+@pytest.mark.parametrize("message, kind", [
+    (TIMEOUT_MSG, "timeout"),
+    ("Failed: Timeout (>10s) from pytest-timeout.", "timeout"),
+    ("_WrappedBaseException() [single exception in FlakyFailure]", "hypothesis_flaky"),
+    ("hypothesis.errors.Flaky: Hypothesis test_x produces unreliable results", "hypothesis_flaky"),
+    ("AssertionError: assert 1 == 2", None),
+    ("Failed: Timeout (>60.0s) from pytest-timeout. but also assert 1 == 2", None),
+    ("TimeoutError: the server took too long", None),
+    ("", None),
+])
+def test_only_pytests_own_wording_is_a_reason(message, kind):
+    assert parser.classify_reason(message) == kind
+
+
+def test_reasons_match_known_failures_including_ids_containing_dashes():
+    failed = {"a.py::test_t", "a.py::test_p[x - y]", "a.py::test_real", "a.py::test_nolog"}
+    log = "\n".join([
+        "stuff",
+        f"FAILED a.py::test_t - {TIMEOUT_MSG}",
+        f"FAILED a.py::test_p[x - y] - {TIMEOUT_MSG}",
+        "FAILED a.py::test_real - AssertionError: assert 1 == 2",
+        f"FAILED a.py::test_passed_elsewhere - {TIMEOUT_MSG}",  # not a failure we know: ignored
+    ])
+    reasons, unmatched = parser.read_reasons(log, failed)
+    assert {n: k for n, (k, _) in reasons.items()} == {"a.py::test_t": "timeout", "a.py::test_p[x - y]": "timeout"}
+    assert unmatched == 1  # test_nolog: no summary line, so it stays a real failure
+
+
+def test_a_second_summary_line_with_another_reason_keeps_it_a_failure():
+    failed = {"a.py::test_t"}
+    log = f"FAILED a.py::test_t - {TIMEOUT_MSG}\nERROR a.py::test_t - RuntimeError: teardown broke\n"
+    assert parser.read_reasons(log, failed) == ({}, 0)
+
+
+def test_stored_summary_line_is_printable_and_capped():
+    failed = {"a.py::test_t"}
+    reasons, _ = parser.read_reasons(f"FAILED a.py::test_t - {TIMEOUT_MSG}" + "\x1b" + "x" * 900, failed)
+    assert reasons == {}  # trailing junk makes it not pytest's exact wording
+    long_id = "a.py::test_t[" + "\u00e9" * 600 + "]"
+    reasons, _ = parser.read_reasons(f"FAILED {long_id} - {TIMEOUT_MSG}", {long_id})
+    assert reasons[long_id][0] == "timeout"
+    assert len(reasons[long_id][1]) == parser.MAX_REASON_LINE
+
+
+def reason_rows(conn):
+    return conn.execute(
+        "SELECT r.attempt, x.nodeid, x.kind FROM result_reasons x JOIN test_runs r USING (run_id)"
+        " ORDER BY r.attempt"
+    ).fetchall()
+
+
+def test_loading_records_reasons_for_both_attempts_and_scans(conn, tmp_path):
+    d = write_commit(tmp_path)
+    (d / "pytest-attempt1.log").write_text(f"FAILED test_a.py::test_bad - {TIMEOUT_MSG}\n")
+    (d / "pytest-attempt2.log").write_text(f"FAILED test_a.py::test_bad - {TIMEOUT_MSG}\n")
+    assert run(conn, tmp_path).loaded == 1
+    assert reason_rows(conn) == [(1, "test_a.py::test_bad", "timeout"), (2, "test_a.py::test_bad", "timeout")]
+    assert conn.execute("SELECT log_found, unmatched FROM reason_scans ORDER BY run_id").fetchall() == [(1, 0), (1, 0)]
+
+
+def test_missing_log_loads_the_commit_and_counts_failures_as_unmatched(conn, tmp_path):
+    write_commit(tmp_path)  # attempt 2 has no log
+    assert run(conn, tmp_path).loaded == 1
+    assert reason_rows(conn) == []
+    assert conn.execute("SELECT log_found, unmatched FROM reason_scans ORDER BY run_id").fetchall() == [(1, 1), (0, 1)]
+
+
+def test_backfill_reads_runs_loaded_before_d012_once(conn, tmp_path):
+    d = write_commit(tmp_path)
+    (d / "pytest-attempt1.log").write_text(f"FAILED test_a.py::test_bad - {TIMEOUT_MSG}\n")
+    assert run(conn, tmp_path).loaded == 1
+    conn.execute("DELETE FROM result_reasons")
+    conn.execute("DELETE FROM reason_scans")  # as if loaded by the v6 parser
+    b = parser.backfill_reasons(conn, 1, tmp_path)
+    assert (b.runs, b.logs_missing, dict(b.reasons), b.unmatched) == (2, 1, {"timeout": 1}, 1)
+    assert reason_rows(conn) == [(1, "test_a.py::test_bad", "timeout")]
+    assert parser.backfill_reasons(conn, 1, tmp_path).runs == 0
+
+
+def test_summary_ids_printed_with_the_rootdir_prefix_match():
+    # rich runs with rootdir tests: results say test_h.py::t, the summary says tests/test_h.py::t
+    failed = {"test_h.py::t[<a: 1>-x]"}
+    reasons, unmatched = parser.read_reasons(f"FAILED tests/test_h.py::t[<a: 1>-x] - {TIMEOUT_MSG}", failed, "tests")
+    assert (list(reasons), unmatched) == (["test_h.py::t[<a: 1>-x]"], 0)
+    assert parser.read_reasons(f"FAILED tests/test_h.py::t[<a: 1>-x] - {TIMEOUT_MSG}", failed)[1] == 1

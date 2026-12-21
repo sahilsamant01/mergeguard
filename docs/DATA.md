@@ -208,3 +208,29 @@ from older setups stay in `data/raw/replay/` as evidence.
   per commit by `[tool.pytest.ini_options]` in `pyproject.toml`.
 - sympy PRs: closed, targeting `master`, created 2026-01-01 to
   2026-10-31. The split is frozen **before** any replay.
+
+### Schema v7 (decision D-012), applied 2026-12-21
+- Backup: `data/raw/backup/mergeguard-v6-2026-12-21.sqlite`.
+- **`result_reasons(run_id, nodeid, kind, source_line)`:**
+  - `kind` is `timeout` (pytest-timeout) or `hypothesis_flaky`;
+  - read from pytest's `FAILED`/`ERROR` short-summary line;
+  - one row per failure whose every summary line gives that reason;
+  - foreign key to `test_results`; `source_line` is at most 500
+    characters, untrusted.
+- **`reason_scans(run_id, log_found, unmatched)`:** one row per `ok` run
+  whose log was read. `unmatched` counts failures with no summary line;
+  those keep no reason, so they count as real failures.
+- **`pr_induced_failure`** now excludes a failure with a reason in either
+  attempt. **`indeterminate_failure`** lists exactly what that removed, with
+  the kind.
+- **Backfill 2026-12-21:** 1,054 runs read, 0 logs missing, 0 unmatched.
+  - sympy: 1,966 timeout and 436 Hypothesis-flaky reasons;
+  - rich: none.
+- **Counting (labeller, not schema):**
+  - a case is (commit, test), and a commit is counted once;
+  - a commit in any dev PR is dev, so held-out scores only commits that
+    no dev PR contains.
+- **Coverage gap:** only 56 of 366 sympy bases ran before the fork was
+  blocked, because the dispatcher sends commits in sha order. So only 82
+  of 506 replayed heads are labelable. The other heads still count for
+  time measurements.

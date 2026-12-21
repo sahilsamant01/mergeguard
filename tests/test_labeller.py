@@ -179,15 +179,18 @@ def test_split_follows_creation_time_not_pr_number(conn):
     assert split == {1: "heldout", 2: "dev", 3: "dev", 4: "dev"}
 
 
-def test_a_commit_in_two_prs_counts_once_per_pr(conn):
-    # h1a also belongs to PR 2 (rich has 30 such commits): CI ran it in both PR contexts.
+def test_a_commit_in_two_prs_counts_once(conn):
+    # h1a also belongs to PR 2 (sympy has 261 such commits). D-012: one commit, one count;
+    # the PR unit still lists both PRs. (D-010 counted it once per PR.)
     conn.execute(
         "INSERT INTO pr_commits (repo_id, pr_number, sha, position, committed_at, base_sha)"
         " VALUES (1, 2, 'h1a', 2, '2026-03-01T00:00:00Z', 'b1')"
     )
     labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
     labels = labeller.compute(conn, 1)
-    assert labels.units("dev")["commits"] == 4  # (1,h1a) (1,h1b) (2,h2) (2,h1a)
+    assert labels.units("dev") == {"cases": 3, "commits": 3, "prs": 2}
+    h1a = next(c for c in labels.cases if c.sha == "h1a")
+    assert h1a.prs == {1, 2}
 
 
 def test_report_escapes_untrusted_node_ids_in_tables(conn):
@@ -221,3 +224,94 @@ def test_freeze_only_does_not_need_any_test_runs(tmp_path):
     c.execute("INSERT INTO pull_requests (repo_id, number, state, merged, created_at)"
               " VALUES (1, 5, 'closed', 1, '2026-03-01T00:00:00Z')")
     assert labeller.freeze_split(c, 1, NOW) == {5: "heldout"}  # ceil(1 x 0.3) = 1
+
+
+# --- D-012: indeterminate failures and one count per commit ---------------------------------
+
+
+def add_reason(conn, sha, attempt, nodeid, kind="timeout"):
+    run_id = conn.execute("SELECT run_id FROM test_runs WHERE sha = ? AND attempt = ?", (sha, attempt)).fetchone()[0]
+    conn.execute("INSERT INTO result_reasons VALUES (?, ?, ?, 'FAILED ...')", (run_id, nodeid, kind))
+
+
+def test_timeout_at_head_is_indeterminate_not_a_label(conn):
+    add_reason(conn, "h4", 1, "test_b.py::test_y")
+    labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
+    labels = labeller.compute(conn, 1)
+    assert labels.units("heldout") == {"cases": 0, "commits": 0, "prs": 0}
+    assert labels.indeterminate == {("heldout", "timeout"): 1}
+    assert labels.indeterminate_commits == {"heldout": 1}
+
+
+def test_a_reason_on_the_rerun_alone_also_excludes(conn):
+    add_reason(conn, "h2", 2, "test_n.py::test_new", "hypothesis_flaky")
+    labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
+    labels = labeller.compute(conn, 1)
+    assert labels.units("dev") == {"cases": 2, "commits": 2, "prs": 1}
+    assert labels.indeterminate == {("dev", "hypothesis_flaky"): 1}
+
+
+def test_a_failure_without_a_reason_stays_a_label_and_unread_runs_are_counted(labels):
+    assert labels.units("all")["commits"] == 4
+    assert labels.scans["runs not read"] == 12 and labels.scans["runs read"] == 0
+
+
+def test_the_report_shows_what_was_excluded(conn):
+    add_reason(conn, "h4", 1, "test_b.py::test_y")
+    labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
+    text = labeller.render(labeller.compute(conn, 1), "o/r", NOW, job_seconds=[60.0])
+    assert "| timeout | 0 | 1 |" in text
+    assert "0 dev, 1 held-out" in text
+
+
+def test_a_commit_shared_with_a_dev_pr_is_dev_never_heldout(conn):
+    # h4 (held-out PR 4) also belongs to dev PR 1: scoring it in held-out would score what dev saw.
+    conn.execute(
+        "INSERT INTO pr_commits (repo_id, pr_number, sha, position, committed_at, base_sha)"
+        " VALUES (1, 1, 'h4', 3, '2026-03-01T00:00:00Z', 'b1')"
+    )
+    labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
+    labels = labeller.compute(conn, 1)
+    assert labels.units("heldout") == {"cases": 0, "commits": 0, "prs": 0}
+    assert labels.units("dev") == {"cases": 4, "commits": 4, "prs": 2}
+    assert labels.labelable("heldout") == {"commits": 0, "prs": 0}
+    assert conn.execute("SELECT split FROM eval_split WHERE pr_number = 4").fetchone() == ("heldout",)
+
+
+def test_two_failing_tests_in_one_commit_are_two_cases_one_commit(conn):
+    run_id = conn.execute("SELECT run_id FROM test_runs WHERE sha = 'h2' AND attempt = 1").fetchone()[0]
+    rerun = conn.execute("SELECT run_id FROM test_runs WHERE sha = 'h2' AND attempt = 2").fetchone()[0]
+    conn.execute("INSERT INTO test_results VALUES (?, 'test_n.py::test_new2', 'failed', 0.1)", (run_id,))
+    conn.execute("INSERT INTO test_results VALUES (?, 'test_n.py::test_new2', 'failed', 0.1)", (rerun,))
+    labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
+    assert labeller.compute(conn, 1).units("dev") == {"cases": 4, "commits": 3, "prs": 2}
+
+
+def test_a_commit_with_a_real_label_is_not_counted_as_only_excluded(conn):
+    run_id = conn.execute("SELECT run_id FROM test_runs WHERE sha = 'h2' AND attempt = 1").fetchone()[0]
+    rerun = conn.execute("SELECT run_id FROM test_runs WHERE sha = 'h2' AND attempt = 2").fetchone()[0]
+    conn.execute("INSERT INTO test_results VALUES (?, 'test_n.py::test_slow', 'failed', 60.0)", (run_id,))
+    conn.execute("INSERT INTO test_results VALUES (?, 'test_n.py::test_slow', 'failed', 60.0)", (rerun,))
+    add_reason(conn, "h2", 1, "test_n.py::test_slow")
+    labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
+    labels = labeller.compute(conn, 1)
+    assert labels.indeterminate == {("dev", "timeout"): 1}
+    assert labels.indeterminate_commits == {}  # h2 still has its real failure, test_new
+
+
+def test_a_labelable_commit_also_in_an_unlabelable_dev_pr_is_dev(conn):
+    # h4 is labelable in held-out PR 4; in dev PR 3 its base did not install. It is still dev.
+    conn.execute(
+        "INSERT INTO pr_commits (repo_id, pr_number, sha, position, committed_at, base_sha)"
+        " VALUES (1, 3, 'h4', 3, '2026-03-01T00:00:00Z', 'bad')"
+    )
+    labeller.freeze_split(conn, 1, NOW, heldout_fraction=0.25)
+    assert labeller.compute(conn, 1).labelable("heldout") == {"commits": 0, "prs": 0}
+
+
+def test_recommendation_depends_on_the_measured_suite_time(labels):
+    fast = labeller.render(labels, "o/r", NOW, job_seconds=[60.0])
+    assert "almost nothing to save" in fast  # the fixture's suite takes 6 s
+    labels.pytest_seconds = [600.0]
+    slow = labeller.render(labels, "o/r", NOW, job_seconds=[60.0])
+    assert "real time to save" in slow and "almost nothing to save" not in slow

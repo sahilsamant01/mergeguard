@@ -6,9 +6,15 @@ Usage:
 A PR-induced failure (the `pr_induced_failure` view) is a test that failed
 or errored at a PR commit, failed again on the rerun, and passed or did not
 exist at the PR's base. Three counting units are reported side by side:
-    case    (PR, commit, test)   one failing test at one commit
-    commit  (PR, commit)         would CI have gone red?   <- primary unit
-    PR                           one change, however many commits
+    case    (commit, test)   one failing test at one commit
+    commit                   would CI have gone red?   <- primary unit
+    PR                       one change, however many commits
+A commit is counted once even when it belongs to several PRs (D-012). Its
+split is dev if any dev PR contains it, so held-out only ever scores commits
+no dev PR has: the frozen eval_split table itself is unchanged.
+
+Failures that pytest's own summary calls a timeout or Hypothesis flakiness
+are not labels (D-012, view `indeterminate_failure`); the report counts them.
 
 The split is by PR, by creation time, frozen before any selector exists:
 the database refuses to change it (migration 005). Anything that touches
@@ -32,6 +38,7 @@ from mergeguard.repos import REPOS, RICH
 REPOS_DEFAULT = RICH.full_name
 
 HELDOUT_FRACTION = 0.3
+SLOW_SUITE_S = 60  # below this, selection saves too little to be the headline
 TARGET_FAILURES = 300  # about what a 95% lower bound of 99% recall needs (rule of three)
 REPORT_DIR = Path("docs/reports")
 
@@ -68,39 +75,50 @@ def freeze_split(conn, repo_id: int, now: str, heldout_fraction: float = HELDOUT
 
 @dataclass(frozen=True)
 class Case:
-    pr: int
     sha: str
     nodeid: str
-    kind: str  # 'regression' (passed at base) or 'new test' (absent at base)
-    split: str
+    kind: str  # 'regression' (passed at base in some PR) or 'new test' (absent at base)
+    split: str  # the commit's split (commit_split)
+    prs: frozenset[int]  # the PRs of this split the commit belongs to
+
+
+def commit_split(prs: set[int] | frozenset[int], split: dict[int, str]) -> str:
+    """dev if any dev PR contains the commit: held-out must never score what dev has seen."""
+    return "dev" if any(split[p] == "dev" for p in prs) else "heldout"
 
 
 @dataclass
 class Labels:
     split: dict[int, str]
     coverage: dict[str, int]
-    labelable_commits: set[tuple[int, str]]  # (pr, sha)
+    labelable_commits: dict[str, frozenset[int]]  # labelable sha -> every PR containing it
     cases: list[Case]
     flaky: int
+    indeterminate: dict[tuple[str, str], int]  # (commit split, kind) -> distinct (commit, test) cases
+    indeterminate_commits: dict[str, int]  # commit split -> commits whose only would-be labels were dropped
+    scans: dict[str, int]  # runs read, logs missing, failures with no summary line, runs not read
     dev_cases_in_changed_files: tuple[int, int]  # (in a changed file, all dev cases)
     pytest_seconds: list[float]
     installers: dict[str, int]
     lock_stale: int
 
-    def _in(self, split: str, pr: int) -> bool:
-        return split == "all" or self.split[pr] == split
+    def _prs_in(self, prs: frozenset[int], split: str) -> set[int]:
+        """The PRs a commit counts for: those of the commit's own split."""
+        own = commit_split(prs, self.split)
+        return {p for p in prs if self.split[p] == own} if split in ("all", own) else set()
 
     def units(self, split: str) -> dict[str, int]:
-        cases = [c for c in self.cases if self._in(split, c.pr)]
+        cases = [c for c in self.cases if split in ("all", c.split)]
         return {
-            "cases": len({(c.pr, c.sha, c.nodeid) for c in cases}),
-            "commits": len({(c.pr, c.sha) for c in cases}),
-            "prs": len({c.pr for c in cases}),
+            "cases": len({(c.sha, c.nodeid) for c in cases}),
+            "commits": len({c.sha for c in cases}),
+            "prs": len({p for c in cases for p in c.prs}),
         }
 
     def labelable(self, split: str) -> dict[str, int]:
-        commits = {(pr, sha) for pr, sha in self.labelable_commits if self._in(split, pr)}
-        return {"commits": len(commits), "prs": len({pr for pr, _ in commits})}
+        prs = {sha: self._prs_in(p, split) for sha, p in self.labelable_commits.items()}
+        prs = {sha: p for sha, p in prs.items() if p}
+        return {"commits": len(prs), "prs": len(set().union(*prs.values()))}
 
 
 def compute(conn, repo_id: int) -> Labels:
@@ -112,7 +130,7 @@ def compute(conn, repo_id: int) -> Labels:
         raise SplitError(f"PRs not in the frozen split: {missing[:10]}{' ...' if len(missing) > 10 else ''}")
 
     coverage: Counter[str] = Counter()
-    labelable = set()
+    labelable: dict[str, set[int]] = {}
     for pr, sha, head, base in conn.execute(
         """
         SELECT c.pr_number, c.sha,
@@ -124,26 +142,35 @@ def compute(conn, repo_id: int) -> Labels:
     ):
         if head == "ok" and base == "ok":
             coverage["labelable"] += 1
-            labelable.add((pr, sha))
+            labelable.setdefault(sha, set()).add(pr)
         elif head != "ok":
             coverage[f"head {head or 'not run'}"] += 1
         else:
             coverage[f"base {base or 'not run'}"] += 1
 
-    cases = [
-        Case(pr, sha, nodeid, "regression" if at_base is not None else "new test", split[pr])
-        for pr, sha, nodeid, at_base in conn.execute(
-            """
-            SELECT DISTINCT f.pr_number, f.sha, f.nodeid,
-                   (SELECT b.outcome FROM test_runs rb JOIN test_results b ON b.run_id = rb.run_id
-                    WHERE rb.repo_id = f.repo_id AND rb.sha = f.base_sha AND rb.attempt = 1
-                      AND b.nodeid = f.nodeid)
-            FROM pr_induced_failure f WHERE f.repo_id = ?
-            ORDER BY f.pr_number, f.sha, f.nodeid
-            """,
-            (repo_id,),
-        )
-    ]
+    # One case per (commit, test), whatever number of PRs the commit is in (D-012).
+    by_case: dict[tuple[str, str], tuple[set[int], bool]] = {}
+    for pr, sha, nodeid, at_base in conn.execute(
+        """
+        SELECT DISTINCT f.pr_number, f.sha, f.nodeid,
+               (SELECT b.outcome FROM test_runs rb JOIN test_results b ON b.run_id = rb.run_id
+                WHERE rb.repo_id = f.repo_id AND rb.sha = f.base_sha AND rb.attempt = 1
+                  AND b.nodeid = f.nodeid)
+        FROM pr_induced_failure f WHERE f.repo_id = ?
+        """,
+        (repo_id,),
+    ):
+        prs, regression = by_case.setdefault((sha, nodeid), (set(), False))
+        prs.add(pr)
+        by_case[(sha, nodeid)] = (prs, regression or at_base is not None)
+    member: dict[str, set[int]] = {}
+    for pr, sha in conn.execute("SELECT pr_number, sha FROM pr_commits WHERE repo_id = ?", (repo_id,)):
+        member.setdefault(sha, set()).add(pr)
+    cases = []
+    for (sha, nodeid), (_, regression) in sorted(by_case.items()):
+        own = commit_split(member[sha], split)
+        cases.append(Case(sha, nodeid, "regression" if regression else "new test", own,
+                          frozenset(p for p in member[sha] if split[p] == own)))
 
     # Dev only: is the failing test's file among the commit's changed files?
     in_changed = 0
@@ -154,11 +181,11 @@ def compute(conn, repo_id: int) -> Labels:
             SELECT 1 FROM pr_commits pc
             JOIN test_runs r ON r.repo_id = pc.repo_id AND r.sha = pc.sha AND r.attempt = 1
             JOIN changed_files cf ON cf.repo_id = pc.repo_id AND cf.base_sha = pc.base_sha AND cf.sha = pc.sha
-            WHERE pc.repo_id = ? AND pc.pr_number = ? AND pc.sha = ?
+            WHERE pc.repo_id = ? AND pc.sha = ?
               AND cf.path = CASE r.rootdir WHEN '.' THEN '' ELSE r.rootdir || '/' END
                             || substr(?, 1, instr(?, '::') - 1)
             """,
-            (repo_id, c.pr, c.sha, c.nodeid, c.nodeid),
+            (repo_id, c.sha, c.nodeid, c.nodeid),
         ).fetchone()
         in_changed += hit is not None
 
@@ -176,8 +203,34 @@ def compute(conn, repo_id: int) -> Labels:
     stale = conn.execute(
         "SELECT COUNT(*) FROM test_runs WHERE repo_id = ? AND attempt = 1 AND lock_stale = 1", (repo_id,)
     ).fetchone()[0]
-    return Labels(split, dict(coverage), labelable, cases, flaky, (in_changed, len(dev_cases)),
-                  seconds, installers, stale)
+    labelled = {c.sha for c in cases}
+    indeterminate: Counter[tuple[str, str]] = Counter()
+    only_dropped: Counter[str] = Counter()
+    seen_cases = set()
+    for sha, nodeid, kind in conn.execute(
+        "SELECT DISTINCT sha, nodeid, kind FROM indeterminate_failure WHERE repo_id = ?", (repo_id,)
+    ):
+        if (sha, nodeid) not in seen_cases:
+            seen_cases.add((sha, nodeid))
+            indeterminate[(commit_split(member[sha], split), kind)] += 1
+    for (sha,) in conn.execute("SELECT DISTINCT sha FROM indeterminate_failure WHERE repo_id = ?", (repo_id,)):
+        if sha not in labelled:
+            only_dropped[commit_split(member[sha], split)] += 1
+    scans = conn.execute(
+        """
+        SELECT COUNT(s.run_id), COALESCE(SUM(1 - s.log_found), 0), COALESCE(SUM(s.unmatched), 0),
+               SUM(s.run_id IS NULL)
+        FROM test_runs r LEFT JOIN reason_scans s ON s.run_id = r.run_id
+        WHERE r.repo_id = ? AND r.status = 'ok'
+        """,
+        (repo_id,),
+    ).fetchone()
+    # A labelable commit's split depends on every PR it is in, not only those where it was labelable.
+    return Labels(split, dict(coverage), {k: frozenset(member[k]) for k in labelable}, cases, flaky,
+                  dict(indeterminate), dict(only_dropped),
+                  dict(zip(("runs read", "logs missing", "failures without a summary line", "runs not read"),
+                           (v or 0 for v in scans))),
+                  (in_changed, len(dev_cases)), seconds, installers, stale)
 
 
 # --- statistics ------------------------------------------------------------------------------------
@@ -263,6 +316,23 @@ def render(labels: Labels, repo: str, now: str, job_seconds: list[float]) -> str
         f"- Kinds: {kinds['regression']} regressions (passed at base), {kinds['new test']} new tests "
         "(absent at base).",
         f"- Flaky observations (failed, then passed on the rerun; not labels): {labels.flaky}.",
+        "- Each commit is counted once, even when it belongs to several PRs. A commit in any dev PR "
+        "is dev, so held-out only scores commits no dev PR contains (D-012).",
+        "",
+        "## Excluded as indeterminate (D-012)",
+        "Would have been PR-induced, but pytest's own summary line says the failure was a pytest-timeout "
+        "or a Hypothesis flakiness report: about the runner or randomness, not the change. A real "
+        "regression that makes a test hang would also land here, so the counts are shown, not hidden.",
+        "",
+        "| reason | dev cases | held-out cases |",
+        "|---|---|---|",
+        *[f"| {k} | {labels.indeterminate.get(('dev', k), 0)} | {labels.indeterminate.get(('heldout', k), 0)} |"
+          for k in ("timeout", "hypothesis_flaky")],
+        "",
+        f"- Commits whose only would-be labels were excluded: {labels.indeterminate_commits.get('dev', 0)} dev, "
+        f"{labels.indeterminate_commits.get('heldout', 0)} held-out.",
+        "- Log reading: " + ", ".join(f"{k} {v}" for k, v in labels.scans.items())
+        + ". A failure without a summary line has no reason, so it still counts as a real failure.",
         "",
         "## Held-out",
     ]
@@ -295,7 +365,7 @@ def render(labels: Labels, repo: str, now: str, job_seconds: list[float]) -> str
         + (f", and {TARGET_FAILURES} held-out failing PRs about {proj['prs']:,} PRs" if proj["prs"] else "")
         + (f". At the median job time that is about {proj['commits'] * statistics.median(jobs) / 3600:,.0f} "
            "runner-hours" if proj["commits"] and jobs else "")
-        + ". This assumes another repo fails at rich's rate, the largest uncertainty here.",
+        + ". This assumes the yield measured here holds for more data, the largest uncertainty here.",
         "",
         "## Dev only: is the failing test in a changed file?",
         f"{labels.dev_cases_in_changed_files[0]} of {labels.dev_cases_in_changed_files[1]} dev failing test "
@@ -303,14 +373,18 @@ def render(labels: Labels, repo: str, now: str, job_seconds: list[float]) -> str
         "description of the data, not a selector result.",
         "",
         "## Dev failing cases",
-        "| PR | commit | test | kind |",
+        "| PRs | commit | test | kind |",
         "|---|---|---|---|",
-        *[f"| #{c.pr} | `{c.sha[:10]}` | `{_cell(c.nodeid)}` | {c.kind} |" for c in labels.cases if c.split == "dev"],
+        *[f"| {', '.join(f'#{p}' for p in sorted(c.prs))} | `{c.sha[:10]}` | `{_cell(c.nodeid)}` | {c.kind} |"
+          for c in labels.cases if c.split == "dev"],
         "",
         "## Recommendation",
-        f"- {repo}'s whole suite takes about {statistics.mean(labels.pytest_seconds):.0f} s, so test "
-        "selection has almost nothing to save here; the headline time saving needs a repo with a slow suite."
-        if labels.pytest_seconds else "- No timings to judge time savings.",
+        ("- No timings to judge time savings." if not labels.pytest_seconds else
+         f"- {repo}'s whole suite takes about {statistics.mean(labels.pytest_seconds):.0f} s, so test "
+         "selection has almost nothing to save here; the headline time saving needs a repo with a slow suite."
+         if statistics.mean(labels.pytest_seconds) < SLOW_SUITE_S else
+         f"- {repo}'s whole suite takes about {statistics.mean(labels.pytest_seconds):.0f} s per commit, so "
+         "test selection has real time to save here."),
         f"- With {every['commits']} failing commits ({every['prs']} PRs) and none held out, {repo} cannot "
         "support a recall claim on its own. The next repo should be chosen for a slow suite and a high "
         "failure rate per PR, measured with this same pipeline before anything is claimed."

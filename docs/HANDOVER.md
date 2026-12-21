@@ -512,3 +512,63 @@ says "uncommitted": 5a `19bc790`, 5b + D-007 `0b19fee`, step 6
 
 **Next:** your decision on the full replay, and HANDOVER/LEARNING/quizzes
 still open.
+
+## Session 2026-12-21: sympy replay blocked by GitHub; D-012 relabel built (uncommitted)
+
+### What happened
+- **The full replay was cut short by GitHub.**
+  - Wave 1 (4 runs of 256) ran from 17:41 to 00:15 UTC. Then GitHub
+    cancelled all 4 runs with "repository invocation blocked".
+  - Wave 2's dispatch got HTTP 422 "Actions has been disabled for this
+    repository". The script stopped, and the ledger marked that batch
+    `failed`.
+  - The fork's Actions setting still reads enabled, so the block is on
+    GitHub's side. The cause is unconfirmed, likely automated usage or
+    abuse detection.
+  - **The user should check email or notifications for a GitHub message
+    before anything is sent to that fork again.**
+  - The Mac did not cause it: its power log shows it awake at the time.
+- **Harvested what finished:**
+  - 565 sympy commits (552 from wave 1 plus 12 smoke);
+  - 551 loaded and 2 rejected, both old commits without
+    `[tool.pytest.ini_options]`, one of them the 18 s job;
+  - 471 dispatched commits never ran.
+- **Bug in `scripts/replay_waves.sh`:** a harvest failure (HTTP 502)
+  didn't stop the next dispatch. It must check the harvester's exit
+  status before it is reused.
+- **Bug 002 / D-012:**
+  - 13 of 21 sympy dev labels were our own 60 s per-test timeouts (plus
+    1 Hypothesis flaky case), not regressions;
+  - also fixed: double counting of commits that belong to several PRs,
+    and the shared dev/held-out commits;
+  - built, tested (291 tests, 16/16 mutations) and applied to the real
+    database (now v7, backup `mergeguard-v6-2026-12-21.sqlite`).
+
+### Where the labels stand (from the regenerated reports)
+| repo | dev failing commits | held-out failing commits | labelable commits |
+|---|---|---|---|
+| rich | 7 | 4 | (unchanged) |
+| sympy | 8 | 4 | 82 (55 dev, 27 held-out) |
+
+- Held-out failures were counted, not inspected.
+- The best possible held-out claim is about 25% (rule of three, n = 4).
+  **No recall claim is possible** from this data.
+
+### Coverage gap to fix before any more replay
+- Only 56 of 366 sympy bases ran, so 424 of 506 replayed heads can't be
+  labelled.
+- Cause: `dispatcher` batches are in sha order, not bases first.
+- Fix (plan it first):
+  - order each batch so a head's base is dispatched before or with it;
+  - or run all bases first. The remaining ~310 sympy bases are about
+    50 runner-hours and would unlock 424 labelable heads.
+
+### Next
+1. User: check for a GitHub message about sahilsamant01/sympy.
+2. Baselines (build step 3) on dev data only: full suite, random,
+   "tests near changed files".
+   - Time saved can use all 506 replayed sympy heads; recall uses the
+     labelled ones.
+   - Plan as D-013 before code.
+3. Fix the dispatcher ordering and `replay_waves.sh` before any new
+   replay.

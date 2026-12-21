@@ -470,3 +470,29 @@ def test_rebuild_migration_that_breaks_references_is_rolled_back(tmp_path, monke
     assert version_of(path) == 5
     assert raw.execute("SELECT COUNT(*) FROM test_runs").fetchone()[0] == 3
     raw.close()
+
+
+# --- v7: failure reasons (D-012) ------------------------------------------------------
+
+
+def _v7_conn(tmp_path):
+    conn = db.init_db(tmp_path / "v7.sqlite")
+    conn.execute("INSERT INTO repos (repo_id, full_name, default_branch) VALUES (1, 'o/r', 'main')")
+    conn.execute("INSERT INTO test_runs (run_id, repo_id, sha, python, os, attempt, scope, status)"
+                 " VALUES (1, 1, 'h', '3.12', 'ubuntu24', 1, 'full', 'ok')")
+    conn.execute("INSERT INTO test_results VALUES (1, 'a.py::t', 'failed', 60.0)")
+    return conn
+
+
+def test_a_reason_needs_an_existing_result(tmp_path):
+    conn = _v7_conn(tmp_path)
+    conn.execute("INSERT INTO result_reasons VALUES (1, 'a.py::t', 'timeout', 'FAILED a.py::t - ...')")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO result_reasons VALUES (1, 'a.py::other', 'timeout', 'x')")
+
+
+@pytest.mark.parametrize("kind, line", [("slow", "x"), ("timeout", "x" * 501)])
+def test_reason_kind_and_line_length_are_checked(tmp_path, kind, line):
+    conn = _v7_conn(tmp_path)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO result_reasons VALUES (1, 'a.py::t', ?, ?)", (kind, line))

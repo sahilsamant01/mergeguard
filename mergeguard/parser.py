@@ -13,6 +13,13 @@ These files were written on a runner that ran PR code (THREAT T4, T7), so:
 - any problem rejects the WHOLE commit: nothing partial is loaded;
 - each commit loads in one transaction, through parameterised SQL only,
   and an already-loaded commit is skipped, never updated.
+
+Failure reasons (D-012): pytest's short summary (`FAILED <nodeid> - <message>`)
+in pytest-attempt<N>.log says when a failure was a pytest-timeout or a
+Hypothesis flakiness report. Those go to `result_reasons`; a failure with no
+matching summary line gets no reason, so it still counts as a real failure.
+The log is untrusted text too: it only ever REMOVES a label, it is matched
+against node IDs already validated, and at most 500 characters are kept.
 """
 
 from __future__ import annotations
@@ -23,6 +30,7 @@ import json
 import math
 import re
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -63,6 +71,9 @@ class Attempt:
     scope: str
     wall_seconds: float | None
     results: list[tuple[str, str, float]]  # (nodeid, outcome, duration_s)
+    reasons: dict[str, tuple[str, str]] = field(default_factory=dict)  # nodeid -> (kind, summary line)
+    log_found: bool = False
+    unmatched: int = 0  # failures with no summary line in the log
 
 
 @dataclass
@@ -203,6 +214,82 @@ def read_results(path: Path) -> list[tuple[str, str, float]]:
     return results
 
 
+# --- failure reasons (D-012) ------------------------------------------------------------------
+
+_TIMEOUT = re.compile(r"^Failed: Timeout \(>[0-9]+(\.[0-9]+)?s\) from pytest-timeout\.?$")
+MAX_REASON_LINE = 500
+
+
+def classify_reason(message: str) -> str | None:
+    """'timeout' or 'hypothesis_flaky' when pytest's message says so; otherwise None (a real failure)."""
+    if _TIMEOUT.match(message):
+        return "timeout"
+    if "FlakyFailure" in message or message.startswith(("Flaky:", "hypothesis.errors.Flaky")):
+        return "hypothesis_flaky"
+    return None
+
+
+def _summary_nodeid(rest: str, failed: set[str]) -> tuple[str | None, str]:
+    """Split `<nodeid> - <message>` where nodeid is one we know failed (node IDs may contain ' - ')."""
+    if rest in failed:
+        return rest, ""
+    best = None
+    for nodeid in failed:
+        if rest.startswith(nodeid + " - ") and (best is None or len(nodeid) > len(best)):
+            best = nodeid
+    return (best, rest[len(best) + 3:]) if best else (None, "")
+
+
+def read_reasons(log_text: str, failed: set[str], rootdir: str = ".") -> tuple[dict[str, tuple[str, str]], int]:
+    """Reasons for failures, from the short summary; and how many failures had no summary line.
+
+    The summary prints node IDs from where pytest was started, so with a rootdir
+    other than "." (rich: tests) they carry a "<rootdir>/" prefix; both forms match.
+    A test gets a reason only if every summary line naming it gives the same reason
+    (a teardown ERROR line beside a timeout FAILED line keeps it a real failure).
+    """
+    printed = {n: n for n in failed}
+    if rootdir != ".":
+        printed.update({f"{rootdir}/{n}": n for n in failed})
+    kinds: dict[str, list[str | None]] = {}
+    lines: dict[str, str] = {}
+    for line in log_text.splitlines():
+        for prefix in ("FAILED ", "ERROR "):
+            if line.startswith(prefix):
+                shown, message = _summary_nodeid(line[len(prefix):], set(printed))
+                nodeid = printed.get(shown) if shown is not None else None
+                if nodeid is not None:
+                    kinds.setdefault(nodeid, []).append(classify_reason(message))
+                    lines.setdefault(nodeid, line)
+                break
+    reasons = {}
+    for nodeid, found in kinds.items():
+        if found[0] is not None and all(k == found[0] for k in found):
+            text = "".join(ch if ch.isprintable() else "?" for ch in lines[nodeid])
+            reasons[nodeid] = (found[0], text[:MAX_REASON_LINE])
+    return reasons, len(failed - kinds.keys())
+
+
+def _attach_reasons(folder: Path, attempt: Attempt, rootdir: str) -> None:
+    log = folder / f"pytest-attempt{attempt.number}.log"
+    failed = {n for n, outcome, _ in attempt.results if outcome in ("failed", "error")}
+    attempt.log_found = log.is_file()
+    if attempt.log_found:
+        attempt.reasons, attempt.unmatched = read_reasons(
+            log.read_text(encoding="utf-8", errors="replace"), failed, rootdir)
+    else:
+        attempt.reasons, attempt.unmatched = {}, len(failed)
+
+
+def _insert_reasons(conn: sqlite3.Connection, run_id: int, attempt: Attempt) -> None:
+    conn.executemany(
+        "INSERT INTO result_reasons (run_id, nodeid, kind, source_line) VALUES (?, ?, ?, ?)",
+        [(run_id, n, kind, line) for n, (kind, line) in sorted(attempt.reasons.items())],
+    )
+    conn.execute("INSERT INTO reason_scans (run_id, log_found, unmatched) VALUES (?, ?, ?)",
+                 (run_id, int(attempt.log_found), attempt.unmatched))
+
+
 # --- one commit -------------------------------------------------------------------------------
 
 
@@ -245,6 +332,9 @@ def read_commit(folder: Path, run_id: int, ledger_pr: int, setup: Setup, repo: R
     attempts = [Attempt(1, a1["status"], "full", a1["wall_seconds"], r1 or [])]
     if a2 is not None:
         attempts.append(Attempt(2, a2["status"], "rerun_failed", a2["wall_seconds"], r2 or []))
+    for a in attempts:
+        if a.status == "ok":
+            _attach_reasons(folder, a, repo.rootdir)
     python = repo.python if m["python"] is None else m["python"].rsplit(".", 1)[0]
     return Commit(folder.name, m["installer"], m["lock_stale"], m["fetch_ok"], python, m["os"], attempts)
 
@@ -268,6 +358,8 @@ def load_commit(conn, repo_id: int, setup: Setup, commit: Commit, gha_run_id: in
                  gha_run_id, now, setup.name, commit.installer, int(commit.lock_stale), repo.rootdir),
             )
             _insert_results(conn, cur.lastrowid, a.results)
+            if a.status == "ok":
+                _insert_reasons(conn, cur.lastrowid, a)
 
 
 # --- all commits ------------------------------------------------------------------------------
@@ -324,6 +416,41 @@ def parse_all(conn, repo_id: int, setup: Setup, root: Path, has_ini: HasIni, now
     return summary
 
 
+@dataclass
+class BackfillSummary:
+    runs: int = 0
+    logs_missing: int = 0
+    reasons: Counter = field(default_factory=Counter)
+    unmatched: int = 0
+
+
+def backfill_reasons(conn, repo_id: int, root: Path) -> BackfillSummary:
+    """Read failure reasons for runs loaded before D-012 (no reason_scans row yet). Idempotent."""
+    out = BackfillSummary()
+    runs = conn.execute(
+        "SELECT r.run_id, r.sha, r.gha_run_id, r.attempt, r.rootdir FROM test_runs r"
+        " WHERE r.repo_id = ? AND r.status = 'ok'"
+        " AND NOT EXISTS (SELECT 1 FROM reason_scans s WHERE s.run_id = r.run_id) ORDER BY r.run_id",
+        (repo_id,),
+    ).fetchall()
+    for run_id, sha, gha_run_id, number, rootdir in runs:
+        results = conn.execute(
+            "SELECT nodeid, outcome, duration_s FROM test_results WHERE run_id = ?", (run_id,)
+        ).fetchall()
+        attempt = Attempt(number, "ok", "", None, results)
+        folder = root / str(gha_run_id) / sha
+        if not _SHA.match(sha) or gha_run_id is None:
+            folder = root / "missing"
+        _attach_reasons(folder, attempt, rootdir or ".")
+        with conn:
+            _insert_reasons(conn, run_id, attempt)
+        out.runs += 1
+        out.logs_missing += not attempt.log_found
+        out.unmatched += attempt.unmatched
+        out.reasons.update(kind for kind, _ in attempt.reasons.values())
+    return out
+
+
 def github_has_ini(client: GitHubClient, repo: Repo = RICH) -> HasIni:
     """Does the commit have the file (and text) that makes `repo.rootdir` pytest's rootdir?"""
     path, needle = repo.rootdir_marker
@@ -363,6 +490,9 @@ def _main() -> None:
         print(f"  rejected {sha}: {reason}")
     for sha in s.harness_failures:
         print(f"  harness failure (fetch) {sha}")
+    b = backfill_reasons(conn, repo_id, args.root)
+    print(f"failure reasons for earlier runs (D-012): {b.runs} runs read, {b.logs_missing} without a log, "
+          f"reasons {dict(b.reasons) or 'none'}, failures with no summary line {b.unmatched}")
     for label, q in (
         ("test_runs by attempt/status", "SELECT attempt, status, COUNT(*) FROM test_runs GROUP BY 1, 2"),
         ("test_results by outcome", "SELECT outcome, COUNT(*) FROM test_results GROUP BY 1"),
