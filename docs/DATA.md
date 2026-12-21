@@ -258,3 +258,12 @@ from older setups stay in `data/raw/replay/` as evidence.
 - Filled for every scanned blob, by the scanner for new blobs and by
   `backfill_reads_tree` for older ones.
 - Tree-reading test files: 4 in sympy, 0 in rich.
+
+### Schema v10 (decision D-016), applied 2026-12-21
+- Backup: `data/raw/backup/mergeguard-v9-2026-12-21.sqlite`.
+- **`heldout_runs(repo_id PK, git_head, selector_sha256, ran_at,
+  results JSON)`:** the one-time held-out evaluation.
+  - One row per repo. Triggers refuse UPDATE and DELETE.
+  - The reports in `docs/reports/heldout-*.md` are rebuilt from this row
+    (`--rewrite-report`), never re-scored.
+- Held-out source scanned: rich 43, sympy 139 commits.

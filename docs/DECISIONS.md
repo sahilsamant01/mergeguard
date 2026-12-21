@@ -1418,3 +1418,39 @@ toward nothing. Whichever way it goes, the curve is the result.
   suites, one with a known contamination caveat. A pooled n hides that.
 - **Tune S1 first using more dev analysis:** dev has 8 + 7 failures, so
   more tuning only fits noise.
+
+**As built and run (2026-12-21):**
+1. **Code** (`4aede45`):
+   - `mergeguard/heldout.py`;
+   - migration 010 `heldout_runs`, one row per repo, with update and
+     delete triggers;
+   - the held-out key on `load_commits`;
+   - `split_shas`;
+   - `imports --split`.
+
+   Tests: 400. Mutation check: 15 of 15.
+2. **Held-out scan:** rich 43 commits, sympy 139, none missing, 0 fetch
+   failures. Backup: `data/raw/backup/mergeguard-v9-2026-12-21.sqlite`.
+3. **The clean-tree guard worked as designed.** The sympy report left
+   the tree dirty, so rich was refused before scoring. The sympy report
+   was committed unedited (`9635091`), then rich ran (`8e6553f`). This
+   is why each repo's run records a different git head (sympy
+   `4aede45`, rich `9635091`). Both have the same selector digest.
+4. **Results (pre-registered wording):**
+
+   | repo | S1 saved | S1 caught | D1 alone | near L2 | random at a similar saving |
+   |---|---|---|---|---|---|
+   | sympy | 66.9% | 4/4 (3/3 PRs) | 68.1%, 4/4 | 78.7%, 2/4 | 70%: 1.2/4 |
+   | rich | 24.4% | 4/4 (3/3 PRs) | 28.0%, 4/4 | 0.0%, 4/4 | — |
+
+   - **Exact 95% lower bound on recall:** about 47% for each repo.
+   - **The tree-reader part added nothing on held-out:** D1 alone also
+     caught 4/4. Its dev gain (6/8 → 8/8) was the optimistic one D-015
+     warned about.
+   - **The hub fallback cost** 1.2 points on sympy and 3.6 on rich, and
+     caught nothing extra. It stays as the safety prior, and no
+     threshold is chosen from this.
+   - **Held-out saved less than dev** on sympy (72.3% → 66.9%) and rich
+     (41.5% → 24.4%).
+5. **Held-out is spent.** Any later selector change is measured on new
+   data only.

@@ -637,3 +637,27 @@ still open.
 - **More data** (missing sympy bases) needs the replay fixes and the
   GitHub block resolved first.
 - Tests: 382 pass.
+
+## Session 2026-12-21 (cont.): D-016: held-out scored once
+- **Results:**
+  - **sympy:** S1 saved 66.9% of test time and caught 4/4 held-out
+    failing commits.
+  - **rich:** 24.4% saved, 4/4 caught.
+  - An exact 95% lower bound of about 47% each. **No 99% claim.**
+  - The README now has the result section.
+- **Held-out is spent.** `heldout_runs` refuses a second run, so new
+  claims need new data.
+- **Next options:**
+  1. **More data:** fix the dispatcher (bases first) and
+     `replay_waves.sh`, resolve the sympy fork block, then replay
+     missing bases and newer PRs as a fresh test set. Roughly 300
+     failing held-out commits are needed for 99%.
+  2. **Build step 5 (risk score) and step 6 (GitHub App)** on the
+     frozen S1, with "run the full suite" as the default whenever S1
+     falls back.
+- **User to-dos:**
+  - the GitHub message about the fork;
+  - quiz answers;
+  - `docs/LEARNING.md`;
+  - `.env`.
+- Tests: 400 pass.
