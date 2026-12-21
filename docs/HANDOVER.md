@@ -572,3 +572,25 @@ still open.
    - Plan as D-013 before code.
 3. Fix the dispatcher ordering and `replay_waves.sh` before any new
    replay.
+
+## Session 2026-12-21 (cont.): D-013 built: replay evaluator and baselines (uncommitted)
+- `mergeguard/evaluate.py` scores any selector on dev commits only;
+  held-out raises.
+- The baselines are full suite, random test files (scored exactly) and
+  "near changed files" L0–L3.
+- Reports: `docs/reports/baselines-dev-sympy.md` and
+  `baselines-dev-rich.md`.
+- **Headline:**
+  - On sympy dev, near L2 saves 82% of test time but catches 3/8
+    failing commits. That is no better than random at the same saving
+    (3.2/8 expected).
+  - The misses are cross-package: changes in `core` break `physics`,
+    `integrals` and `tensor`; `test_code_quality` fails on any edit.
+- **Next:**
+  1. Plan D-014, "tests that import the changed module" (static import
+     scan of each commit's source, `ast` only, no execution), as the
+     brief's last baseline and the first step-4 candidate.
+  2. Think about a safety fallback for "hub" modules such as
+     `sympy/core`.
+  3. Any rule gets designed on dev only.
+- Tests: 338 pass.

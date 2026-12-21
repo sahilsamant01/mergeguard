@@ -819,3 +819,183 @@ new replay is planned.
    - two failing tests in one commit;
    - a commit with both a label and an excluded case;
    - a labelable commit whose other PR is dev.
+
+## D-013 (ACCEPTED 2026-12-21; built, see "As built" below): The replay evaluator and three baselines (full, random, near), dev only
+**Context (measured 2026-12-21, dev only):**
+| | rich | sympy |
+|---|---|---|
+| dev heads with a full attempt-1 run (time set) | 133 | 367 |
+| dev failing commits (recall set, D-012) | 7 | 8 |
+| summed test time per commit, median | 4 s | 2,033 s (xdist: 674 s wall) |
+| changed files per commit, median / max | 2 / 13 | 2 / 69 |
+
+- Kinds of change in sympy dev heads:
+  - 129 change source and tests;
+  - 68 change source only;
+  - 33 change non-Python files only (`.mailmap`, `doc/`, `AUTHORS`,
+    `.github/`);
+  - 51 change non-Python files plus source;
+  - a few touch `conftest.py`/`setup.py`, `pyproject.toml` or `.lark`
+    grammar files.
+- Build step 2 (the replay evaluator) was never built as its own piece:
+  the labels exist, but nothing scores a selector yet.
+
+**Decision:**
+1. **Evaluator `mergeguard/evaluate.py` (build step 2).**
+   - A selector is a function from a commit context to either a set of
+     test files or FULL with a reason. It works at file level, because
+     the GitHub App can pass test files to CI, but finding node IDs means
+     collecting, which runs PR code. The server never does that.
+   - **What a selector may see** (what is known when the PR is pushed):
+     - the commit's changed files against its base (path and change
+       type);
+     - the head's test files, taken from the node IDs collected at head.
+       That is a proxy for the repo tree, which the App would read from
+       the API without running anything.
+   - **What it may not see:** any outcome or duration at that commit or
+     later. Baselines use no history at all.
+   - **Scoring per commit:**
+     - *test time selected* = summed attempt-1 durations of tests in the
+       selected files ÷ the commit's total (FULL = 1);
+     - *caught* = at least one of the commit's PR-induced failing tests
+       is in a selected file.
+   - **Reported:**
+     - test time saved, pooled (1 − Σ selected ÷ Σ total) and as the
+       median per commit;
+     - recall in all three units, with rule-of-three bounds;
+     - fallback rate (FULL);
+     - per repo, never pooled across repos.
+     - An end-to-end job estimate sits beside the pure test-time number:
+       install and collection are not saved, so the job saves less.
+   - **Held-out is refused in code:** `evaluate(split="heldout")` raises.
+     Scoring held-out is a separate, later, one-time step with its own
+     decision entry.
+2. **Baseline A, full suite:** always FULL. 0% saved and 100% recall by
+   definition. It checks the evaluator.
+3. **Baseline B, random test files:**
+   - a fraction p ∈ {5, 10, 20, 30, 50, 70, 90, 100}% of the head's test
+     files;
+   - scored **exactly**, not by sampling:
+     - P(caught) = 1 − C(N−k, m) ÷ C(N, m), with N test files, k files
+       holding failures, m = ⌈pN⌉;
+     - expected time = m/N × total.
+     - No seed and no noise. Recall is then an expected count.
+4. **Baseline C, "near the changed files":** fixed path rules, the same
+   for both repos, decided now from Python conventions, not from the dev
+   failures. Each level adds to the one before:
+   - **L0:** changed test files (a test file is `test_*.py` or
+     `*_test.py`, or any `.py` file under a `tests/` directory).
+   - **L1:** test files named `test_<stem>.py` for each changed source
+     file `<stem>.py`, anywhere in the repo.
+   - **L2:** every test file in the nearest `tests/` directory. That is
+     the `tests/` beside the changed file or its nearest ancestor's;
+     for rich, the top-level `tests/`.
+   - **L3:** every test file under the changed file's top-level package
+     directory (sympy: `sympy/<pkg>/**`; rich: `rich/` maps to `tests/`).
+   - **Inert files** select nothing:
+     - `doc/**`, `docs/**`, `*.md`, `*.rst`;
+     - `.mailmap`, `AUTHORS`, `CONTRIBUTORS*`, `CHANGELOG*`;
+     - `.github/**`.
+   - **FULL (fallback)** for anything the rule can't map:
+     - `conftest.py`, `setup.py`, `pyproject.toml`, `setup.cfg`,
+       `requirements*`, `*.lock`, `MANIFEST.in`, `tox.ini`,
+       `pytest.ini`, `.coveragerc`;
+     - any other non-Python file;
+     - a deleted or renamed source file;
+     - **and an empty selection.** A docs-only commit runs everything:
+       when unsure, run the full suite.
+   - The report also says how much time a "docs-only runs nothing"
+     policy would save, as a number. It is not adopted.
+5. **Curve, not one number.** Random gives a curve. Near gives the
+   points L0 to L3. All of them go on one table of time saved against
+   commit recall, per repo, in `docs/reports/baselines-dev.md`, generated
+   from the database like the pilot reports.
+6. **Tests:**
+   - a synthetic world with known answers for each level, the
+     fallbacks, the exact random formula (checked against brute-force
+     enumeration on a small case), the held-out refusal, and "a selector
+     never receives outcomes";
+   - then a mutation check.
+
+**What to expect (stated before running):** with only 7 + 8 dev failing
+commits, one commit moves recall by 12–14%. The near rule should miss
+some failures by construction:
+- the `test_code_quality.py` whitespace checks fail when *any* file is
+  edited, which is 3 sympy dev commits;
+- a `power.py` change broke tests in `codegen`, `integrals`, `physics`
+  and `tensor`.
+
+That is what baselines are for: they set the bar a better selector
+(step 4) must beat. No claim follows from dev numbers.
+
+**Why not:**
+- **Selecting node IDs:** that needs collection on the server, which
+  runs PR code.
+- **Random by sampling with seeds:** adds noise to a 15-failure set, when
+  the exact expectation is cheap.
+- **Per-repo hand-written mappings for "near":** tuning to two repos,
+  partly by looking at dev failures, would flatter the baseline that
+  step 4 must beat.
+- **"Importing changed files" (static import scan) in this step:** it
+  needs a source checkout of every commit (a local clone, `ast.parse`
+  only, never running anything). It is a step of its own, as **D-014**,
+  and is also the first step-4 candidate (import graph). The brief lists
+  it under baselines, so it is scheduled, not dropped.
+- **Pooling rich and sympy:** their suites differ by 500 times in time.
+  A pooled time saving would just be sympy's.
+
+**As built (2026-12-21):**
+1. **`mergeguard/evaluate.py`:**
+   - `load_commits` raises `HeldOutRefused` for anything but dev.
+   - A commit in several PRs takes the changed files of its
+     lowest-numbered PR's base.
+   - The `Context` handed to a selector has exactly two fields,
+     `changed` and `test_files`, and a test checks that.
+   - PR unit: a PR counts as caught only if **every** failing commit in
+     it is caught. Random's PR figure multiplies per-commit
+     probabilities, assuming commits are independent. That is an
+     approximation, and it is stated.
+   - L3 adds `<first two path parts>/**` for source paths at least three
+     deep, so for rich it adds nothing beyond L2.
+2. **Reports:** `docs/reports/baselines-dev-sympy.md` and
+   `baselines-dev-rich.md`, generated from the database. Each has one
+   table, a missed-commits list and an end-to-end note.
+3. **Tests:** 338 in all, 47 for the evaluator, including `p_catch`
+   checked against brute-force enumeration.
+   - Mutation check: 18 of 20 caught. The first pass missed 5. Three
+     were real gaps, now tested: the base chosen for a shared commit;
+     other non-Python files falling back; selected files missing at
+     head.
+   - The other two are equivalent mutations, which no test can detect:
+     - `len(parts) >= 2` for L3 builds `pkg/x.py/`, which matches no
+       file;
+     - the `reason == "empty selection"` guard on docs-only time is
+       implied by "all changed files inert".
+4. **Results on dev (first run; nothing was tuned):**
+
+   | strategy | sympy saved | sympy recall | rich saved | rich recall |
+   |---|---|---|---|---|
+   | full | 0% | 8/8 | 0% | 7/7 |
+   | random 20% | 80% | 3.2/8 (exp.) | 79% | 1.5/7 |
+   | random 50% | 50% | 5.8/8 | 50% | 3.5/7 |
+   | near L0 | 53% | 3/8 | 55% | 7/7 |
+   | near L1 | 79% | 2/8 | 60% | 7/7 |
+   | near L2 | 82% | 3/8 | 1.5% | 7/7 |
+   | near L3 | 81% | 3/8 | 1.5% | 7/7 |
+
+   - **sympy: "near" is no better than random at the same time saved.**
+     L2 saves 82% with 3/8 caught; random 20% saves 80% with 3.2/8
+     expected.
+   - The misses are cross-package breakage: a `core/power.py` change
+     broke 17 tests in `codegen`, `integrals`, `physics`, `solvers` and
+     `tensor`, and `relational.py` broke `physics`, `simplify` and
+     `solvers`.
+   - The global `test_code_quality.py` fails on whitespace anywhere.
+   - In rich, `tests/` is flat, so L2 is the whole suite. L0 and L1
+     catch 7/7 at 55–60% saved, but the whole suite takes 4 s.
+   - pytest is about 61% of a sympy replay job (median 657 s of
+     1,076 s). Install and checkout are not saved, so a job saves about
+     0.61 times the test-time figure.
+   - **No baseline gets near 99% recall** at a useful saving. Step 4 has
+     a clear bar. With 8 failing commits, each one is 12.5 points, so
+     none of this is a claim.
