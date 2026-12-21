@@ -47,13 +47,38 @@ Statement = tuple[int, str, tuple[str, ...]]  # (level, module, names); names ("
 # --- parsing (pure) ------------------------------------------------------------------------------
 
 
-def parse_imports(data: bytes) -> list[Statement] | None:
-    """Every import statement anywhere in the file, or None if it is unparseable."""
+TREE_CALLS = frozenset({"walk", "listdir", "scandir", "glob", "iglob", "rglob"})  # D-015
+
+
+def _tree(data: bytes) -> ast.AST | None:
     if len(data) > MAX_BYTES:
         return None
     try:
-        tree = ast.parse(data)
+        return ast.parse(data)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
+def reads_tree(data: bytes) -> bool:
+    """Does the file name a filesystem-walking call anywhere (os.walk, glob, Path.rglob, ...)?
+
+    A name, not a resolved call: sympy's own `walk` matches too. Over-matching only
+    runs a few more tests; under-matching could skip a failing one.
+    """
+    tree = _tree(data)
+    if tree is None:
+        return False
+    for node in ast.walk(tree):
+        name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+        if name in TREE_CALLS:
+            return True
+    return False
+
+
+def parse_imports(data: bytes) -> list[Statement] | None:
+    """Every import statement anywhere in the file, or None if it is unparseable."""
+    tree = _tree(data)
+    if tree is None:
         return None
     out: list[Statement] = []
     for node in ast.walk(tree):
@@ -79,8 +104,9 @@ def module_name(path: str) -> str | None:
 class Graph:
     """Import edges between the .py files of one commit."""
 
-    def __init__(self, files: dict[str, list[Statement] | None]):
+    def __init__(self, files: dict[str, list[Statement] | None], tree_readers: frozenset[str] = frozenset()):
         self.files = files
+        self.tree_readers = tree_readers  # files that walk/list the filesystem (D-015)
         self.index = {m: p for p in files if (m := module_name(p)) is not None}
         self.unparseable = frozenset(p for p, s in files.items() if s is None)
         self.edges: dict[str, frozenset[str]] = {p: frozenset(self._edges(p)) for p in files}
@@ -235,6 +261,7 @@ def store_commit(conn, repo_id: int, sha: str, files: dict[str, str] | None, blo
         for blob, data in blobs.items():
             statements = parse_imports(data)
             conn.execute("INSERT OR IGNORE INTO py_blobs VALUES (?, ?)", (blob, int(statements is not None)))
+            conn.execute("INSERT OR IGNORE INTO blob_reads_tree VALUES (?, ?)", (blob, int(reads_tree(data))))
             conn.executemany("INSERT OR IGNORE INTO blob_imports VALUES (?, ?, ?, ?, ?)",
                              [(blob, i, lvl, mod, json.dumps(list(names))) for i, (lvl, mod, names) in enumerate(statements or [])])
         conn.executemany("INSERT INTO py_files VALUES (?, ?, ?, ?)", [(repo_id, sha, p, b) for p, b in sorted(files.items())])
@@ -257,7 +284,24 @@ def load_graph(conn, repo_id: int, sha: str, cache: dict | None = None) -> Graph
             f"SELECT blob, level, module, names FROM blob_imports WHERE blob IN ({marks}) ORDER BY blob, seq", chunk
         ):
             cache[blob].append((level, module, tuple(json.loads(names))))
-    return Graph({p: cache.get(b) for p, b in files.items()})
+        for (blob,) in conn.execute(f"SELECT blob FROM blob_reads_tree WHERE blob IN ({marks}) AND reads_tree = 1", chunk):
+            cache[("reads_tree", blob)] = True
+    readers = frozenset(p for p, b in files.items() if cache.get(("reads_tree", b)))
+    return Graph({p: cache.get(b) for p, b in files.items()}, readers)
+
+
+def backfill_reads_tree(conn, repo_id: int, repo: Repo, root: Path = GIT_ROOT) -> int:
+    """blob_reads_tree for blobs scanned before migration 009 (read again from the clone)."""
+    blobs = [b for (b,) in conn.execute(
+        "SELECT DISTINCT f.blob FROM py_files f WHERE f.repo_id = ?"
+        " AND NOT EXISTS (SELECT 1 FROM blob_reads_tree r WHERE r.blob = f.blob)", (repo_id,))]
+    gd = git_dir(repo, root)
+    for i in range(0, len(blobs), 500):
+        data = read_blobs(gd, blobs[i:i + 500])
+        with conn:
+            conn.executemany("INSERT INTO blob_reads_tree VALUES (?, ?)",
+                             [(b, int(reads_tree(d))) for b, d in data.items()])
+    return len(blobs)
 
 
 def scan(conn, repo_id: int, repo: Repo, shas: list[str], root: Path = GIT_ROOT, now: str | None = None) -> dict[str, int]:
@@ -292,6 +336,7 @@ def _main() -> None:
     repo_id = conn.execute("SELECT repo_id FROM repos WHERE full_name = ?", (args.repo,)).fetchone()[0]
     from mergeguard.evaluate import dev_shas
     print(scan(conn, repo_id, repo, dev_shas(conn, repo_id)))
+    print(f"tree-reader flags backfilled for {backfill_reads_tree(conn, repo_id, repo)} blobs")
     conn.close()
 
 

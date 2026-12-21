@@ -109,6 +109,10 @@ def load_commits(conn, repo_id: int, split: str = "dev") -> list[CommitData]:
     if split != "dev":
         raise HeldOutRefused("held-out is not scored by the baselines step (D-013)")
     blob_cache: dict = {}
+    # The label view is expensive: read it once per repo, not once per commit (D-015).
+    labels: dict[str, set[str]] = defaultdict(set)
+    for sha, nodeid in conn.execute("SELECT DISTINCT sha, nodeid FROM pr_induced_failure WHERE repo_id = ?", (repo_id,)):
+        labels[sha].add(nodeid)
     pr_split = dict(conn.execute("SELECT pr_number, split FROM eval_split WHERE repo_id = ?", (repo_id,)))
     member: dict[str, set[int]] = defaultdict(set)
     bases: dict[tuple[str, int], str] = {}
@@ -133,9 +137,7 @@ def load_commits(conn, repo_id: int, split: str = "dev") -> list[CommitData]:
         seconds: dict[str, float] = defaultdict(float)
         for nodeid, duration in conn.execute("SELECT nodeid, duration_s FROM test_results WHERE run_id = ?", (run_id,)):
             seconds[prefix + nodeid.split("::", 1)[0]] += duration
-        failing = {n: prefix + n.split("::", 1)[0] for (n,) in conn.execute(
-            "SELECT DISTINCT nodeid FROM pr_induced_failure WHERE repo_id = ? AND sha = ?", (repo_id, sha)
-        )}
+        failing = {n: prefix + n.split("::", 1)[0] for n in labels.get(sha, ())}
         graph = load_graph(conn, repo_id, sha, blob_cache)
         out.append(CommitData(sha, prs, Context(changed, frozenset(seconds), graph), dict(seconds), failing))
     return out
@@ -365,6 +367,8 @@ def run_all(commits: list[CommitData]) -> list[Score]:
     if any(c.context.imports is not None for c in commits):
         scores += [evaluate(f"D: imports depth {d}", importing(d), commits) for d in IMPORT_DEPTHS]
         scores += [evaluate("D: imports depth 1 + near L2", importing(1, with_near=True), commits)]
+        from mergeguard.selector import hub_curve, parts
+        scores += [evaluate(name, sel, commits) for name, sel in parts() + hub_curve()]
     return scores
 
 
@@ -421,7 +425,7 @@ def render(repo: str, now: str, commits: list[CommitData], scores: list[Score], 
         *[f"- {s.name}: " + (", ".join(f"{k} {v}" for k, v in sorted(s.fallback_reasons.items())) or "none")
           + f". A \"docs-only runs nothing\" policy (not adopted) would save "
           f"{100 * s.docs_only_fallback_seconds / s.total_seconds:.1f}% more test time."
-          for s in scores if s.name.startswith(("C:", "D:")) and s.total_seconds],
+          for s in scores if s.name.startswith(("C:", "D:", "S1")) and s.total_seconds],
         "",
         "## Missed failing commits (dev)",
         "| strategy | commit | failing tests not selected |",
@@ -430,6 +434,8 @@ def render(repo: str, now: str, commits: list[CommitData], scores: list[Score], 
     pairs = [(f"C: near L{lvl}", near(lvl)) for lvl in NEAR_LEVELS]
     if any(c.context.imports is not None for c in commits):
         pairs += [(f"D: imports depth {d}", importing(d)) for d in IMPORT_DEPTHS]
+        from mergeguard.selector import parts
+        pairs += parts()
     for s_name, selector in pairs:
         for c in commits:
             if not c.failing:

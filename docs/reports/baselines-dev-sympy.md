@@ -1,6 +1,6 @@
 # Baselines on dev data: sympy/sympy
 
-Generated 2026-12-21T07:02:37Z by `python -m mergeguard.evaluate` from `data/mergeguard.sqlite` (decision D-013). **Dev only.** Held-out is refused by the code, so nothing here is a claim.
+Generated 2026-12-21T08:00:30Z by `python -m mergeguard.evaluate` from `data/mergeguard.sqlite` (decision D-013). **Dev only.** Held-out is refused by the code, so nothing here is a claim.
 
 ## Data
 - 367 dev PR commits with a full attempt-1 run (the time set); 8 of them have a PR-induced failure (the recall set, labels per D-012).
@@ -29,6 +29,12 @@ Time saved is pooled over commits: 1 - (selected test time / full test time). Re
 | D: imports depth 2 | 35.8% | 7.7% | 55 of 367 | 6 of 8 | 75.0% | 33 of 36 | 8 of 10 |
 | D: imports depth 3 | 16.3% | 0.7% | 55 of 367 | 8 of 8 | 100.0% | 35 of 36 | 10 of 10 |
 | D: imports depth 1 + near L2 | 74.1% | 92.8% | 54 of 367 | 6 of 8 | 75.0% | 13 of 36 | 8 of 10 |
+| S1 part: D1 + tree readers | 73.3% | 94.9% | 61 of 367 | 8 of 8 | 100.0% | 16 of 36 | 10 of 10 |
+| S1: D1 + tree readers + hub 15% | 72.3% | 94.9% | 79 of 367 | 8 of 8 | 100.0% | 17 of 36 | 10 of 10 |
+| S1 with hub 5% | 62.9% | 94.9% | 130 of 367 | 8 of 8 | 100.0% | 33 of 36 | 10 of 10 |
+| S1 with hub 10% | 69.5% | 94.9% | 95 of 367 | 8 of 8 | 100.0% | 17 of 36 | 10 of 10 |
+| S1 with hub 25% | 72.8% | 94.9% | 75 of 367 | 8 of 8 | 100.0% | 16 of 36 | 10 of 10 |
+| S1 with hub 40% | 72.9% | 94.9% | 73 of 367 | 8 of 8 | 100.0% | 16 of 36 | 10 of 10 |
 
 With 8 failing commits, one commit moves recall by 12 points. Even 100% here bounds true recall only above 62% (rule of three), and this is dev data the rules were designed next to.
 
@@ -41,6 +47,12 @@ With 8 failing commits, one commit moves recall by 12 points. Even 100% here bou
 - D: imports depth 2: changed file does not parse 2, empty selection 33, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
 - D: imports depth 3: changed file does not parse 2, empty selection 33, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
 - D: imports depth 1 + near L2: changed file does not parse 2, empty selection 32, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- S1 part: D1 + tree readers: changed file does not parse 2, empty selection 39, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- S1: D1 + tree readers + hub 15%: changed file does not parse 2, empty selection 39, hub module changed 18, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- S1 with hub 5%: changed file does not parse 2, empty selection 39, hub module changed 69, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- S1 with hub 10%: changed file does not parse 2, empty selection 39, hub module changed 34, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- S1 with hub 25%: changed file does not parse 2, empty selection 39, hub module changed 14, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
+- S1 with hub 40%: changed file does not parse 2, empty selection 39, hub module changed 12, unmapped file (config) 9, unmapped file (other) 11. A "docs-only runs nothing" policy (not adopted) would save 8.7% more test time.
 
 ## Missed failing commits (dev)
 | strategy | commit | failing tests not selected |

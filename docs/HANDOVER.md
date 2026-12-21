@@ -620,3 +620,20 @@ still open.
   - the dispatcher ordering and `replay_waves.sh` fixes;
   - the user's quiz answers and `docs/LEARNING.md`.
 - Tests: 363 pass.
+
+## Session 2026-12-21 (cont.): D-015 built: selector S1 (uncommitted)
+- **S1** = direct importers + tests that walk the filesystem + FULL when a
+  changed module is imported by ≥ 15% of test files. It lives in
+  `mergeguard/selector.py` and is **frozen**: a test pins its digest.
+- **Dev results:**
+  - sympy: 72.3% saved, 8/8 caught. Optimistic, because the
+    tree-reader idea came from the dev misses.
+  - rich: 41.5% saved, 7/7 caught.
+- **The evaluator is fast now:** about 26 s for sympy instead of 10
+  minutes.
+- **Next, D-016:** scan the held-out commits' source, then score S1 and
+  all baselines on held-out exactly once, and publish whatever comes
+  out. That's 4 + 4 failing commits, so no 99% claim.
+- **More data** (missing sympy bases) needs the replay fixes and the
+  GitHub block resolved first.
+- Tests: 382 pass.

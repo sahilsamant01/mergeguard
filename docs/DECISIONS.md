@@ -1162,3 +1162,151 @@ toward nothing. Whichever way it goes, the curve is the result.
    - Rich's suite takes 4 s, so its numbers matter only as a check.
    - **Still dev, still 8 failures:** the rule-of-three bound for 8/8
      would be about 62%. Nothing here is a claim.
+
+## D-015 (ACCEPTED 2026-12-21; built, see "As built" below): Step 4 selector "imports + tree readers + hub fallback", frozen before held-out
+**Context (measured 2026-12-21, sympy dev only):**
+- **The best baseline is D1, direct importers:** 74% of test time saved,
+  6 of 8 failing commits caught. Both misses are
+  `test_code_quality.py`, which reads source files from disk (`os.walk`,
+  `glob`) instead of importing them.
+- **Tests that read the tree:** 4 of 626 sympy test files call `walk`,
+  `listdir`, `scandir`, `glob`, `iglob` or `rglob`:
+  - `test_code_quality.py`;
+  - `test_args.py`;
+  - `test_traversal.py` (sympy's own `walk`, a false positive);
+  - `test_autowrap.py`.
+
+  Together they take about 1 s per commit.
+- **D1 plus those 4 files catches 8 of 8** at 73.3% saved, measured with
+  a scratch script.
+  - **Caveat:** the rule was found *by looking at the dev misses*. The
+    rule itself is generic ("a test that walks the filesystem may depend
+    on any file"), but its dev score is optimistic by construction.
+- **Hub changes:** the most direct test importers of any changed source
+  file in a commit is 3 at the median and 58 at p90 (`core` modules
+  reach hundreds). Falling back to FULL when a changed module has many
+  direct test importers costs time and adds nothing on dev (already
+  8/8):
+
+  | hub threshold (direct test importers) | saved | fallbacks |
+  |---|---|---|
+  | none | 73.3% | 61 |
+  | ≥ 200 | 72.9% | 73 |
+  | ≥ 100 | 72.3% | 79 |
+  | ≥ 50 | 66.8% | 111 |
+  | ≥ 25 | 61.9% | 133 |
+
+- **The evaluator is slow:** loading sympy takes 577 s, almost all of it
+  querying the `pr_induced_failure` view once per commit. Graphs take
+  0.13 s each, and scoring takes under a second.
+- **Data limits:**
+  - dev has 8 sympy and 7 rich failing commits; held-out has 4 + 4;
+  - a learned model or co-failure history has almost nothing to learn
+    from (the brief: a model only if it beats the best simple rule);
+  - the held-out set can't support a 99% claim: 8 out of 8 would bound
+    recall above about 62%.
+
+**Decision:**
+1. **Selector S1 (`mergeguard/selector.py`), on top of D1:**
+   - **D1:** changed test files, plus tests that directly import a
+     changed source file. Re-exports and stars are followed as in
+     D-014.
+   - **Tree readers always run** when any source file changes. They're
+     detected statically per commit: a test file whose syntax tree
+     names any of `walk`, `listdir`, `scandir`, `glob`, `iglob`,
+     `rglob`. This needs one more parse output stored per blob
+     (migration 009, `blob_reads_tree`). It's computed for every scanned
+     blob, never from a hand-written list.
+   - **Hub fallback:** FULL when a changed source file is directly
+     imported by at least **15% of the commit's test files** (about 94
+     of 626 in sympy; rich has no such module). This is a *safety prior*
+     from the brief ("when confidence is low, run the full suite"), not
+     tuned: dev shows it costs about 1 point and gains nothing measurable
+     here. The report gives the whole threshold curve.
+   - **All D-013 and D-014 fallbacks stay:** inert, config and other
+     files, deleted or renamed source, unparseable changes, no scanned
+     source, an empty selection.
+2. **Each part is reported on its own** (D1, D1 + readers,
+   D1 + readers + hub). That way, if any held-out gain exists, it's
+   clear where it came from.
+3. **Freeze S1.**
+   - After this step its code and parameters get a sha recorded in
+     DECISIONS, and nothing changes after held-out is looked at.
+   - **Held-out scoring is a separate decision, D-016:**
+     - it runs once, scores S1 and every baseline on held-out, and
+       publishes whatever comes out, including misses;
+     - it has to scan the held-out commits' source first;
+     - the held-out caveat for rich (D-010) carries over.
+4. **Make the evaluator fast:** read `pr_induced_failure` once per repo,
+   not once per commit, and check the results are identical to the
+   current ones.
+5. **Tests and a mutation check** for the tree-reader detection, the hub
+   rule (including exactly 15%), the per-part rows, and the faster
+   loader matching the old one on the synthetic world.
+
+**What this step does NOT do:**
+- **It doesn't claim 99%.** With 4 + 4 held-out failing commits that's
+  out of reach, whatever S1 scores.
+- **The fix is more data.** Before that, the replay ordering must be
+  fixed and the GitHub block understood. Running the ~310 missing sympy
+  base commits (about 50 runner-hours) would make 424 already-replayed
+  heads labelable, roughly 5 times the labels.
+
+**Why not:**
+- **Co-failure history** ("tests that failed together with these files
+  before"): it needs many past failures, and we have 15 in dev. It can
+  come back with more data.
+- **A learned model (scikit-learn):** 15 positive examples. The brief
+  says a model only if it beats the best simple rule, and nothing here
+  could show that.
+- **Depth 2 or 3:** dev shows no recall gain from depth 2 over D1 + readers,
+  and depth 3 saves only 16%.
+- **A hand-written always-run list** (for example, naming
+  `test_code_quality.py`): that's pure tuning to dev. Static detection
+  applies the same idea to any repo.
+- **Choosing the hub threshold from the dev curve:** dev can't tell
+  thresholds apart on recall (all 8/8), so any "best" pick would just be
+  "the cheapest", which says nothing about safety.
+
+**As built (2026-12-21):**
+1. **Code:**
+   - `mergeguard/selector.py` holds S1: `s1(readers, hub_fraction)`,
+     `parts()` and `hub_curve()`.
+   - `imports.reads_tree` detects tree readers from the syntax tree.
+   - `Graph.tree_readers` holds them.
+   - `backfill_reads_tree` covers blobs scanned before migration 009.
+2. **Migration 009:** adds `blob_reads_tree`. Backup:
+   `data/raw/backup/mergeguard-v8-2026-12-21.sqlite`. Flags were
+   backfilled for 381 rich and 4,273 sympy blobs.
+3. **Tree readers on real data:** sympy has exactly the 4 test files the
+   plan predicted; rich has none.
+4. **Faster evaluator:** labels are read once per repo. Loading sympy
+   dropped from 577 s to about 26 s for the whole run, and every
+   baseline row is unchanged.
+5. **Frozen:** `tests/test_selector.py::test_selector_s1_is_frozen` pins
+   the SHA-256 of `selector.py`
+   (`3dec4c53…b96da`). Any edit fails the suite until a new DECISIONS
+   entry updates the digest.
+6. **Tests:** 382 in all (19 new). Mutation check: 12 of 12. The first
+   pass missed 2 real gaps, now covered:
+   - non-test files flagged as tree readers were being added;
+   - the once-per-repo label lookup had no test against the view.
+7. **Results on dev:**
+
+   | selector | sympy saved | sympy fallbacks | sympy caught | rich saved | rich fallbacks | rich caught |
+   |---|---|---|---|---|---|---|
+   | D1 (baseline) | 73.7% | 61 | 6/8 | 43.0% | 48 | 7/7 |
+   | D1 + tree readers | 73.3% | 61 | **8/8** | 43.0% | 48 | 7/7 |
+   | **S1** (+ hub 15%) | **72.3%** | 79 | **8/8** | **41.5%** | 76 | 7/7 |
+   | hub 5% / 10% / 25% / 40% | 62.9 / 69.5 / 72.8 / 72.9% | | 8/8 | 39.2 / 39.8 / 41.5 / 42.0% | | 7/7 |
+
+   - **The plan was wrong about rich:** it said rich has no module above
+     15%. In fact the hub rule sends 28 more rich commits to FULL
+     (48 → 76). Rich's core modules (`console`, `text`, `segment`) are
+     imported by many of its 50-odd test files. The cost is 1.5 points of
+     a 4 s suite.
+   - **The 8/8 on sympy is optimistic by construction.** The
+     tree-reader rule was found by looking at the dev misses (see
+     Context).
+8. **Next: D-016** scores S1 once on held-out. It first needs the
+   held-out commits' source scanned.

@@ -224,3 +224,16 @@ def test_selected_files_absent_at_the_commit_cost_nothing(commits):
     pick = evaluate.Selection(frozenset({"pkg/a/tests/test_mod.py", "pkg/gone/test_gone.py"}), "selected")
     s = evaluate.evaluate("fixed", lambda ctx: pick, commits)
     assert s.selected_seconds == 4 * 10.0
+
+
+def test_labels_read_once_per_repo_match_the_view_per_commit(conn):
+    long_sha = "c" * 40
+    conn.execute("INSERT INTO pr_commits VALUES (1, 2, ?, 2, '2026-03-01T00:00:00Z', 'b')", (long_sha,))
+    conn.execute("INSERT INTO changed_files VALUES (1, 'b', ?, 'pkg/a/mod.py', 'modified', 1, 1)", (long_sha,))
+    add_run(conn, long_sha, 1, ["pkg/a/tests/test_mod.py"])
+    add_run(conn, long_sha, 2, ["pkg/a/tests/test_mod.py"])
+    for c in evaluate.load_commits(conn, 1):
+        view = {n for (n,) in conn.execute(
+            "SELECT DISTINCT nodeid FROM pr_induced_failure WHERE repo_id = 1 AND sha = ?", (c.sha,))}
+        assert set(c.failing) == view
+    assert any(c.sha == long_sha and c.failing for c in evaluate.load_commits(conn, 1))

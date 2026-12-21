@@ -249,3 +249,12 @@ from older setups stay in `data/raw/replay/` as evidence.
 - **Scanned 2026-12-21:** all dev heads, rich 133 and sympy 367; 4,654
   blobs, 2 unparseable.
 - **Source:** bare clones in `data/raw/git/`, never checked out.
+
+### Schema v9 (decision D-015), applied 2026-12-21
+- Backup: `data/raw/backup/mergeguard-v8-2026-12-21.sqlite`.
+- **`blob_reads_tree(blob, reads_tree 0|1)`:** whether a parsed file
+  names a filesystem walk (`walk`, `listdir`, `scandir`, `glob`,
+  `iglob`, `rglob`).
+- Filled for every scanned blob, by the scanner for new blobs and by
+  `backfill_reads_tree` for older ones.
+- Tree-reading test files: 4 in sympy, 0 in rich.
