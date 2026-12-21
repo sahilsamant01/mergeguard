@@ -15,7 +15,7 @@ Scoring per commit (attempt 1 of the replay):
     test time selected  summed durations of the tests in the selected files / the commit's total
     caught              at least one of the commit's PR-induced failing tests is in a selected file
 
-Held-out is refused here. Scoring it is a later, one-time step with its own decision.
+Held-out is refused here. It is scored once, by `python -m mergeguard.heldout` (D-016).
 """
 
 from __future__ import annotations
@@ -41,7 +41,13 @@ IMPORT_DEPTHS = (1, 2, 3)
 
 
 class HeldOutRefused(RuntimeError):
-    """Held-out data is scored once, at the end, under its own decision entry (D-013)."""
+    """Held-out data is scored once, at the end, under its own decision entry (D-013, D-016)."""
+
+
+SPLITS = ("dev", "heldout")
+# Passed only by mergeguard.heldout, after its guards. A guard against accidents, not against
+# someone determined to read held-out: that is what the one-row-per-repo record is for.
+_HELDOUT_KEY = object()
 
 
 # --- what a selector may see -------------------------------------------------------------------
@@ -95,19 +101,28 @@ def _prefix(rootdir: str) -> str:
 
 def dev_shas(conn, repo_id: int) -> list[str]:
     """The dev commits the baselines score (also what the import scan reads)."""
+    return split_shas(conn, repo_id, "dev")
+
+
+def split_shas(conn, repo_id: int, split: str) -> list[str]:
+    """PR head commits of `split` with an ok attempt-1 run. Commit ids only: no labels, no outcomes."""
+    if split not in SPLITS:
+        raise ValueError(f"unknown split {split!r}")
     pr_split = dict(conn.execute("SELECT pr_number, split FROM eval_split WHERE repo_id = ?", (repo_id,)))
     member: dict[str, set[int]] = defaultdict(set)
     for pr, sha in conn.execute("SELECT pr_number, sha FROM pr_commits WHERE repo_id = ?", (repo_id,)):
         member[sha].add(pr)
     return [sha for (sha,) in conn.execute(
         "SELECT sha FROM test_runs WHERE repo_id = ? AND attempt = 1 AND status = 'ok' ORDER BY sha", (repo_id,)
-    ) if sha in member and commit_split(member[sha], pr_split) == "dev"]
+    ) if sha in member and commit_split(member[sha], pr_split) == split]
 
 
-def load_commits(conn, repo_id: int, split: str = "dev") -> list[CommitData]:
+def load_commits(conn, repo_id: int, split: str = "dev", *, _key: object = None) -> list[CommitData]:
     """Every PR head commit of `split` with an ok attempt-1 run, with its labels attached."""
-    if split != "dev":
-        raise HeldOutRefused("held-out is not scored by the baselines step (D-013)")
+    if split not in SPLITS:
+        raise ValueError(f"unknown split {split!r}")
+    if split != "dev" and _key is not _HELDOUT_KEY:
+        raise HeldOutRefused("held-out is scored only by python -m mergeguard.heldout, once (D-016)")
     blob_cache: dict = {}
     # The label view is expensive: read it once per repo, not once per commit (D-015).
     labels: dict[str, set[str]] = defaultdict(set)
@@ -379,6 +394,22 @@ def _num(x: float) -> str:
     return f"{x:.0f}" if abs(x - round(x)) < 1e-9 else f"{x:.2f}"
 
 
+def score_table(scores: list[Score]) -> list[str]:
+    lines = [
+        "| strategy | time saved | median saved per commit | fallback to full | commits caught | "
+        "commit recall | cases caught | PRs fully caught |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for s in scores:
+        rec = "n/a" if s.recall is None else f"{100 * s.recall:.1f}%"
+        lines.append(
+            f"| {s.name} | {100 * s.saved:.1f}% | {100 * statistics.median(s.per_commit_saved):.1f}% | "
+            f"{s.fallbacks} of {s.commits} | {_num(s.caught_commits)} of {s.failing_commits} | {rec} | "
+            f"{_num(s.caught_cases)} of {s.failing_cases} | {_num(s.caught_prs)} of {s.failing_prs} |"
+        )
+    return lines
+
+
 def render(repo: str, now: str, commits: list[CommitData], scores: list[Score], wall: list[float],
            jobs: list[float]) -> str:
     failing = sum(1 for c in commits if c.failing)
@@ -402,17 +433,8 @@ def render(repo: str, now: str, commits: list[CommitData], scores: list[Score], 
         "failing commit as caught when at least one of its failing tests is in a selected file. Random rows "
         "are exact expectations.",
         "",
-        "| strategy | time saved | median saved per commit | fallback to full | commits caught | "
-        "commit recall | cases caught | PRs fully caught |",
-        "|---|---|---|---|---|---|---|---|",
+        *score_table(scores),
     ]
-    for s in scores:
-        rec = "n/a" if s.recall is None else f"{100 * s.recall:.1f}%"
-        lines.append(
-            f"| {s.name} | {100 * s.saved:.1f}% | {100 * statistics.median(s.per_commit_saved):.1f}% | "
-            f"{s.fallbacks} of {s.commits} | {_num(s.caught_commits)} of {s.failing_commits} | {rec} | "
-            f"{_num(s.caught_cases)} of {s.failing_cases} | {_num(s.caught_prs)} of {s.failing_prs} |"
-        )
     lines += [
         "",
         f"With {failing} failing commits, one commit moves recall by "

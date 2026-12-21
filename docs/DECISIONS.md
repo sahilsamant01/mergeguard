@@ -1310,3 +1310,111 @@ toward nothing. Whichever way it goes, the curve is the result.
      Context).
 8. **Next: D-016** scores S1 once on held-out. It first needs the
    held-out commits' source scanned.
+
+## D-016 (ACCEPTED 2026-12-21; built, run results below): Score the frozen S1 and every baseline on held-out, once
+**Context:**
+- **S1 is frozen** at `selector.py` SHA-256 `3dec4c53…b96da`, committed
+  in `78f1ebc`.
+- **Held-out has not been looked at by any selector:**
+  - rich: 43 head commits with an ok run, 4 failing commits in 3 PRs.
+    These failures were seen in pilot steps 6 and 7, before the split
+    existed (the D-010 caveat).
+  - sympy: 139 head commits, 4 failing commits in 3 PRs. Their
+    identities have never been listed (`pilot-sympy.md` gives counts
+    only).
+- **Held-out source is not scanned yet:** the scan read dev commits only.
+- **`load_commits` refuses held-out** (`HeldOutRefused`, D-013).
+- **The confidence bound used so far is the rule of three**
+  (1 − 3/n). That's a large-n approximation, and at n = 4 it is too
+  pessimistic. The exact one-sided 95% bound when all n are caught is
+  0.05^(1/n):
+
+  | n | exact bound | rule of three |
+  |---|---|---|
+  | 4 | 47.3% | 25% |
+  | 8 | 68.8% | 62.5% |
+  | 30 | 90.5% | 90% |
+  | 300 | 99.0% | 99% |
+
+  So "about 300 failures for 99%" still holds.
+
+**Decision:**
+1. **Scan held-out source first.** Run `mergeguard.imports --split
+   heldout`, which fetches the missing commits by sha from the public
+   repos, as in D-014. The scan reads source only, never labels or
+   outcomes.
+2. **One guarded entry point, `python -m mergeguard.heldout --repo R`.**
+   It refuses to run unless all of these hold:
+   - the git working tree is clean, so the result belongs to one
+     commit;
+   - `selector.py` matches the frozen digest;
+   - every held-out commit has `source_scans` status `ok`;
+   - **no earlier held-out run exists for the repo.** A new table,
+     `heldout_runs` (migration 010), records the repo, git HEAD,
+     selector digest, time and the full results as JSON. A second run
+     for the same repo is refused, and the code has no override flag.
+   - `load_commits(split="heldout")` is allowed only through this
+     entry point, which passes a private token. Every other caller
+     still gets `HeldOutRefused`.
+3. **Pre-registered output** (`docs/reports/heldout-<repo>.md`), written
+   now so the result can't shape it:
+   - **Headline:** S1's share of test time saved and failing commits
+     caught (PR-level shown too), with the exact 95% lower bound
+     (Clopper-Pearson, computed with `math.comb`, no new dependency).
+   - **Every baseline row from the dev report:**
+     - full suite;
+     - random curve (exact expectation);
+     - near L0 to L3;
+     - imports depth 1 to 3, plus depth 1 + near;
+     - S1 parts and the hub curve.
+
+     They're reported, never used to pick anything.
+   - **Every missed failing commit,** with its test and the reason S1
+     didn't select it, and every fallback reason with counts.
+   - **The dev result next to it,** for the dev-to-held-out gap.
+   - **Fixed caveats:**
+     - rich's held-out failures were seen before the split (D-010);
+     - the tree-reader rule came from dev misses (D-015);
+     - n = 4 per repo supports no claim near 99%.
+4. **How each result will be worded** (fixed now; n is each repo's
+   held-out failing commits):
+   - **All n caught:** "S1 caught all n held-out failing commits while
+     saving X% of test time. With n = 4 this only shows recall above
+     about 47% at 95% confidence."
+   - **Any miss:** the miss leads the report, with its cause. The S1
+     design is not changed to fit it. A fix becomes a new decision and
+     can only be measured on new data.
+   - **Never:** "99%", "safe to deploy" or any pooled figure presented
+     as one experiment. A pooled 8-commit figure may appear, labelled as
+     pooled across two repos.
+5. **Afterwards, held-out is spent.** Later selectors may be reported on
+   it only as "seen held-out". A fresh test set has to come from PRs
+   created after this data snapshot (2026-12), which needs the replay
+   fixes and Actions working.
+6. **Tests:**
+   - each refusal (dirty tree, wrong digest, unscanned commits, a second
+     run, a direct `load_commits` call);
+   - the exact bound against known values;
+   - the report on a synthetic world.
+
+   Mutation check as usual. The real run happens once, after the code
+   is committed.
+
+**Order:**
+1. build and test;
+2. commit;
+3. scan held-out;
+4. run sympy, then rich;
+5. commit the reports unedited;
+6. write the README result section from them.
+
+**Why not:**
+- **Score held-out with the existing evaluator by lifting the
+  refusal:** it's too easy to re-run after a tweak. The one-shot record
+  is the point.
+- **Rule of three in the report:** it's wrong at n = 4. The exact bound
+  costs a few lines.
+- **Pool both repos into one n = 8 headline:** they're different
+  suites, one with a known contamination caveat. A pooled n hides that.
+- **Tune S1 first using more dev analysis:** dev has 8 + 7 failures, so
+  more tuning only fits noise.

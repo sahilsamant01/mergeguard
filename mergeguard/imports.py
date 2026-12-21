@@ -330,12 +330,14 @@ def _main() -> None:
     p = argparse.ArgumentParser(prog="python -m mergeguard.imports")
     p.add_argument("--db", default=str(db.DEFAULT_PATH))
     p.add_argument("--repo", required=True, choices=sorted(REPOS))
+    p.add_argument("--split", default="dev", choices=("dev", "heldout"),
+                   help="whose commits to scan; reads source only, never labels (D-016)")
     args = p.parse_args()
     repo = REPOS[args.repo]
     conn = db.init_db(args.db)
     repo_id = conn.execute("SELECT repo_id FROM repos WHERE full_name = ?", (args.repo,)).fetchone()[0]
-    from mergeguard.evaluate import dev_shas
-    print(scan(conn, repo_id, repo, dev_shas(conn, repo_id)))
+    from mergeguard.evaluate import split_shas
+    print(scan(conn, repo_id, repo, split_shas(conn, repo_id, args.split)))
     print(f"tree-reader flags backfilled for {backfill_reads_tree(conn, repo_id, repo)} blobs")
     conn.close()
 
