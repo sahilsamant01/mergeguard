@@ -60,17 +60,16 @@ logs: [docs/demo](docs/demo/README.md).
 ## How it works
 
 ```mermaid
-flowchart LR
-    GH[GitHub: PR opened or pushed] -->|signed webhook| W[Receiver: verify signature, dedupe, queue]
+flowchart TD
+    GH[GitHub: PR opened or pushed] -->|signed webhook| W[Receiver: verify signature, dedupe]
     W --> Q[(SQLite job queue)]
     Q --> K[Worker]
-    K -->|read-only API: files, tree, blobs| A[Analysis: parse imports with ast, never run PR code]
+    K -->|read-only API| A[Analysis: parse imports with ast,<br/>never run PR code]
     A --> S[S1 selection + risk label]
-    S -->|neutral check run| GH
-    GH --> CI[CI step in the PR's workflow]
-    CI -->|selection valid?| R{run}
-    R -->|yes| T1[selected test files]
-    R -->|no, unsure, or no answer in 3 min| T2[full suite]
+    S -->|neutral check run| CI[CI step in the PR's workflow]
+    CI --> R{Valid selection<br/>for this commit?}
+    R -->|yes| T1[Run the selected test files]
+    R -->|no, unsure, or no answer in 3 min| T2[Run the full suite]
 ```
 
 **The selector, S1** ([selector.py](mergeguard/selector.py)), for each changed file:
