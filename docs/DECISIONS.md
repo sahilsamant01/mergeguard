@@ -1840,7 +1840,7 @@ random expectation in brackets:
     failing commits above random, under a new decision entry.
 
 
-## D-019 (ACCEPTED 2026-12-21; 6a-6d built, 6e (live) to come): Step 6 GitHub App: webhook to check run, S1 selection with a risk label, a CI step that runs full on any doubt
+## D-019 (ACCEPTED 2026-12-21; 6a-6e built and live-tested 2026-12-22): Step 6 GitHub App: webhook to check run, S1 selection with a risk label, a CI step that runs full on any doubt
 **Context:**
 - **What runs:**
   - the selector is S1 (frozen, D-015);
@@ -2158,6 +2158,44 @@ random expectation in brackets:
   - the exact wait cut-off;
   - the stated reason for each bad setting;
   - a whitespace-only token.
-- **Not yet done:** the real GitHub. 6e needs the user's registered
-  App, key, `.env`, relay and demo repo.
+- **Not yet done (at 6d):** the real GitHub. 6e needs the user's
+  registered App, key, `.env`, relay and demo repo.
+
+**As built, 6e (live test, 2026-12-22):**
+- **Setup:** the user registered App `mergeguard-dev-sahil` (id 6338483)
+  with checks write, contents read, pull requests read and metadata read,
+  and the `pull_request` event only, installable on this account only. It
+  is installed on the public repo `sahilsamant01/mergeguard-demo` alone.
+  - The key is at `~/.mergeguard/mergeguard.pem` (mode 600), outside the
+    project; `.env` holds the secret, App id and key path.
+  - The relay is smee.io via `npx smee-client`; the server is uvicorn on
+    127.0.0.1:8000.
+  - Steps are in `docs/SETUP_APP.md`. A check script (GET /app with the
+    App JWT, printing no secret) confirmed the key, id and permissions
+    before any PR.
+- **Results, all on real GitHub:**
+
+  | PR | change | check run | CI ran | decision |
+  |---|---|---|---|---|
+  | 1 | `calc/text.py` + its test | Run 1 of 8 test files · risk medium (28) | `tests/test_text.py`, 1 passed | 13 s |
+  | 2 | `calc/__init__.py` | full suite: hub module changed · medium (35) | 9 passed | 6 s |
+  | 3 | `pyproject.toml` | full suite: unmapped file (config) · medium (20) | 9 passed | 7 s |
+  | 4 | `README.md` only | full suite: empty selection · low (0) | 9 passed | 7 s |
+  | 5 | `calc/text.py`, server off | none | full suite after 184 s: "no MergeGuard result in time", 9 passed | n/a |
+
+  Decision time is webhook received to result published, from
+  `job_results.latency_s`.
+- **Observed:**
+  - every webhook passed the signature check; the 4 `check_suite
+    requested` deliveries GitHub sends to any App with checks permission
+    were recorded and ignored;
+  - the CI reason text repeats itself ("running the full suite:
+    MergeGuard chose the full suite: ..."): cosmetic, to tidy later;
+  - smee does not retry: a webhook sent while the server is down is lost
+    (GitHub shows it as failed and can redeliver it by hand). CI still
+    runs the full suite, so this costs time, never safety.
+- **Setup lesson:** the first `.env` kept the `<...>` placeholder as the
+  secret; the shell refused to load it and the check script caught it
+  before any webhook. A secret GitHub has saved cannot be read back, so
+  the fix was a new secret in both places.
 

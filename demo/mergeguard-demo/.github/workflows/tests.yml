@@ -25,4 +25,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          MERGEGUARD_APP_ID: "REPLACE_WITH_YOUR_APP_ID"
+          MERGEGUARD_APP_ID: "6338483"

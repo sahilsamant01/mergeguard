@@ -740,3 +740,27 @@ still open.
   - pick a relay (smee.io or a Cloudflare quick tunnel).
 - **The sympy fork** is still waiting on GitHub Support.
 
+## Session 2026-12-22: step 6e done: MergeGuard works on real GitHub
+- **Live setup (user's actions):** App `mergeguard-dev-sahil` (id
+  6338483), minimal permissions, `pull_request` only, installed on the
+  public repo `sahilsamant01/mergeguard-demo` alone. The key is at
+  `~/.mergeguard/mergeguard.pem`; `.env` has the secret, App id and key
+  path; the relay is smee.io. Steps: `docs/SETUP_APP.md`.
+- **Live results (demo PRs 1-5):** one module changed ran 1 of 8 test
+  files; a hub module, a config file and README-only each ran the full
+  suite with the reason shown; with the server off, CI waited 184 s and
+  ran the full suite. Decisions took 6-13 s. Details: D-019, "As built,
+  6e".
+- **To run it again:** Terminal 1 `npx smee-client --url <smee URL>
+  --target http://127.0.0.1:8000/webhook`; Terminal 2 `set -a; source
+  .env; set +a; uv run uvicorn --factory
+  mergeguard.app.webhook:app_from_env --host 127.0.0.1 --port 8000`.
+  Stop each with Control + C.
+- **Small follow-ups:** the CI reason text says "full suite" twice; smee
+  drops webhooks sent while the server is down (safe, CI falls back).
+- **The demo repo's local clone** was made from `demo/mergeguard-demo/`
+  in the scratchpad; the copy in this repo is the source of truth.
+- **Next:** step 7 (demo and README), with the held-out numbers from
+  D-016 as the headline. The sympy fork is still waiting on GitHub
+  Support.
+

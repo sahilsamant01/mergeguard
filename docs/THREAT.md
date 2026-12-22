@@ -60,7 +60,7 @@ never merged, so most of this code was never reviewed by a maintainer.
   valuable on it**, which is a different (and weaker) guarantee.
 - That results can't be forged by a PR (see T4).
 
-## 2. GitHub App (D-019; step 6a built, 6b-6e planned)
+## 2. GitHub App (D-019; steps 6a-6e built, live-tested 2026-12-22)
 
 ### What happens
 1. GitHub sends a `pull_request` webhook to `POST /webhook`.
@@ -106,8 +106,8 @@ never merged, so most of this code was never reviewed by a maintainer.
 | A8 | Hostile repo shape (huge trees, too many files, parser bombs) | full suite with a stated reason: truncated tree, 3,000 or more PR files, more than 2,000 uncached blobs, unparseable file; files over 1 MB, symlinks and submodules are never downloaded | built, tested (6c) |
 | A9 | Another App spoofs a tiny selection | the CI step accepts a check run only from the configured MergeGuard App id and only for the head sha | built, tested (6d) |
 | A10 | Path injection into pytest | the CI step needs every path to exist in the checkout (symlinks followed), end in `.py` and not start with `-`; arguments are passed as a list, never through a shell | built, tested (6d) |
-| A11 | MergeGuard down, slow or wrong | the CI step waits at most 3 min, then runs the full suite and says why; stale heads and failed jobs publish or fall back to full; the check run never blocks a merge | built, tested (6d) |
-| A12 | Leaked key or secret | `.env` and `*.pem` are git-ignored; the minimum permissions (PR read, contents read, checks write, metadata read) limit the damage | 6a (.gitignore); 6e (registration) |
+| A11 | MergeGuard down, slow or wrong | the CI step waits at most 3 min, then runs the full suite and says why; stale heads and failed jobs publish or fall back to full; the check run never blocks a merge | built, tested (6d); seen live: server off, full suite after 184 s (6e) |
+| A12 | Leaked key or secret | `.env` and `*.pem` are git-ignored; the minimum permissions (PR read, contents read, checks write, metadata read) limit the damage | done: .gitignore (6a); registered with exactly these permissions, key outside the repo at mode 600 (6e) |
 | A13 | Key committed or copied into the repo | the key loader refuses any path that resolves inside the project folder (symlinks followed) | built, tested (6b) |
 | A14 | A stolen installation token does wide damage | tokens are narrowed to one repo and three permissions, kept in memory only, never logged, and expire within the hour | built, tested (6b) |
 | A15 | Token sent to the wrong host | the transport allows only https://api.github.com, with no redirects, user info or port | built, tested (6b) |
