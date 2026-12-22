@@ -51,7 +51,7 @@ def test_a_valid_selection_is_used(root):
 
 
 @pytest.mark.parametrize("text, reason", [
-    (block(mode="full", files=[], reason="hub module changed"), "MergeGuard chose the full suite: hub module changed"),
+    (block(mode="full", files=[], reason="hub module changed"), "hub module changed (MergeGuard's choice)"),
     (block(head_sha="d" * 40), "the result is for another commit"),
     (block(version=2), "unknown MergeGuard result version"),
     (block(files=[]), "the selection is empty"),
@@ -141,7 +141,9 @@ def test_main_runs_pytest_on_the_selected_files(root, capsys):
 def test_main_runs_the_full_suite_and_says_why(root, capsys):
     code, cmds = main(root, runs=[run(text=block(mode="full", files=[], reason="hub module changed"))], argv=["-q"])
     assert cmds == [[ci.sys.executable, "-m", "pytest", "-q"]]
-    assert "full suite: MergeGuard chose the full suite: hub module changed" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "MergeGuard: running the full suite: hub module changed (MergeGuard's choice)\n" in out
+    assert out.count("full suite") == 1
 
 
 @pytest.mark.parametrize("missing", ["GITHUB_TOKEN", "GITHUB_REPOSITORY", "MERGEGUARD_APP_ID", "HEAD_SHA"])

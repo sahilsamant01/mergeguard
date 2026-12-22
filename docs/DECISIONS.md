@@ -2199,3 +2199,45 @@ random expectation in brackets:
   before any webhook. A secret GitHub has saved cannot be read back, so
   the fix was a new secret in both places.
 
+
+## D-020 (ACCEPTED 2026-12-22; 7a built, 7b-7e to come): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
+**Context:**
+- The brief's step 7: "Install on my own test repo, record a demo,
+  publish the replay results." The install is done (D-019, 6e).
+- The targets ask for a curve of time saved against recall, the fallback
+  rate and the latency. The README has the held-out table only.
+
+**Decision, five parts, one change each:**
+- **7a:** the CI step states MergeGuard's reason once. Today it prints
+  "running the full suite: MergeGuard chose the full suite: hub module
+  changed"; it becomes "running the full suite: hub module changed
+  (MergeGuard's choice)". The suffix keeps MergeGuard's own reasons apart
+  from the CI step's fallbacks ("no MergeGuard result in time").
+- **7b:** a standard-library SVG curve of time saved against failing
+  commits caught, from the stored dev and held-out results only (nothing
+  re-scored; D-016 spent the held-out set). Dev and held-out are
+  separate panels; S1's dev point is marked as tuned on dev; counts are
+  labelled "4 of 4", not "100%".
+- **7c:** README rewrite: the claim exactly as the data supports it
+  (n = 4, recall shown above about 47%, not 99%), the curve, fallback
+  rate, live latency, how it works, the safety design, limitations, how
+  to run it.
+- **7d:** screenshots of the public demo PRs in `docs/demo/`, plus a
+  60-second script for an optional screen recording by the user.
+- **7e:** audit the whole git history for tokens, keys, `.env`, `data/`,
+  SQLite and large files; add a license; then the user decides on a
+  public repo.
+
+**Rejected:**
+- **24/7 free hosting:** it puts the App key on a third-party host;
+  Fly.io needs a card; Render's free tier sleeps, so the first webhook
+  after a pause hits the 3-minute fallback anyway.
+- **Groq explanations of the risk:** the risk score ranks at chance
+  (D-018); fluent prose around it would make an uninformative signal look
+  convincing.
+- **matplotlib for the curve:** a new dependency for one figure; an SVG
+  written by hand diffs cleanly and needs nothing.
+
+**What could go wrong:** over-claiming with n = 4; a secret in an old
+commit that the current tree does not show; a curve that mixes dev and
+held-out points.
