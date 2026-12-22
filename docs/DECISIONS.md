@@ -2200,7 +2200,7 @@ random expectation in brackets:
   the fix was a new secret in both places.
 
 
-## D-020 (ACCEPTED 2026-12-22; 7a-7b built, 7c-7e to come): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
+## D-020 (ACCEPTED 2026-12-22; 7a-7c built, 7d-7e to come): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
 **Context:**
 - The brief's step 7: "Install on my own test repo, record a demo,
   publish the replay results." The install is done (D-019, 6e).
@@ -2260,3 +2260,14 @@ can never trigger.
     held-out while saving more than S1 (59.6% vs 41.5% dev, 32.0% vs
     24.4% held-out). S1 was chosen on sympy, where C misses; on rich, S1
     is not the best rule. The README must say so.
+
+**As built, 7c:** README rewritten (147 lines): the held-out table with
+the fallback rate and the 47% bound, the sympy curve, what the result
+does and does not show, rich losing to the path rule, test time against
+CI time (about 40% of a sympy job), the live demo table, how it works
+(a mermaid diagram), the safety design, how it was measured, the
+limitations and how to run it. Every number was re-read from the stored
+results or the reports, and every claim about S1, the failure label and
+the fallbacks was checked against the code; four wording errors were
+fixed that way. Every local link resolves. Not yet seen rendered on
+GitHub (mermaid and the SVG): that check comes with 7e.
