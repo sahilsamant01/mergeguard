@@ -60,6 +60,65 @@ never merged, so most of this code was never reviewed by a maintainer.
   valuable on it**, which is a different (and weaker) guarantee.
 - That results can't be forged by a PR (see T4).
 
-## 2. GitHub App (to be written at build step 6)
-Webhook signature verification, least-privilege App permissions, and the
-rule that the MergeGuard server never executes PR code.
+## 2. GitHub App (D-019; step 6a built, 6b-6e planned)
+
+### What happens
+1. GitHub sends a `pull_request` webhook to `POST /webhook`.
+2. The receiver checks the size, the signature, the headers and the
+   JSON shape, stores the delivery, and queues a job. It makes no
+   GitHub calls.
+3. **(6b-6c)** A worker logs in as the App installation. It reads the
+   PR's files, the head tree and any uncached `.py` blobs, parses them
+   with `ast` only, and runs the frozen S1 and the risk label.
+4. **(6d)** It posts a neutral "MergeGuard" check run. A CI step in the
+   user's repo reads it and runs either the selected test files or the
+   full suite.
+
+### Assets
+- **The webhook secret** and **the App private key.** They live in the
+  user's `.env` and a key file outside the repo. `*.pem` is in
+  `.gitignore`, and neither is ever committed or logged.
+- **Installation tokens:** held in memory only.
+- **The integrity of the selection.** A wrong "run less" is how a bug
+  ships.
+- **`data/app.sqlite`:** deliveries and jobs, plus the parsed imports
+  from 6c. It holds no source code.
+
+### Actors
+- **Anyone on the internet:** they can reach the webhook URL.
+- **A PR author:** controls the PR's file contents and names, and can
+  push often.
+- **Another GitHub App on the same repo:** can create check runs with
+  any name.
+- **The webhook relay (6e):** smee.io or a Cloudflare tunnel. It sees
+  the payloads, but not the secret.
+
+### Threats and controls
+| # | threat | control | status |
+|---|---|---|---|
+| A1 | Forged webhook queues work or fakes a PR | HMAC-SHA256 over the raw body, constant-time compare, checked before parsing; an empty secret refuses to start | built, tested (6a) |
+| A2 | Replayed genuine delivery | `X-GitHub-Delivery` stored insert-only; a repeat is acknowledged and ignored | built, tested (6a) |
+| A3 | Oversized body exhausts memory | 1 MB cap, both on the declared length and while streaming | built, tested (6a) |
+| A4 | Unauthenticated requests fill the database | nothing is stored before the signature passes | built, tested (6a) |
+| A5 | Malformed or hostile JSON fields (path tricks in the repo name, non-hex shas, bool as id) | strict validation of every job field; 400 and nothing stored | built, tested (6a) |
+| A6 | Push storm on one PR | a newer head supersedes queued jobs of the same PR | built, tested (6a) |
+| A7 | PR code runs on the server | the server only reads blobs and parses with `ast` (size-capped, errors caught). No checkout, no collection, no subprocess on PR content | built, tested (6c); same as T11 |
+| A8 | Hostile repo shape (huge trees, too many files, parser bombs) | full suite with a stated reason: truncated tree, 3,000 or more PR files, more than 2,000 uncached blobs, unparseable file; files over 1 MB, symlinks and submodules are never downloaded | built, tested (6c) |
+| A9 | Another App spoofs a tiny selection | the CI step accepts a check run only from the configured MergeGuard App id and only for the head sha | built, tested (6d) |
+| A10 | Path injection into pytest | the CI step needs every path to exist in the checkout (symlinks followed), end in `.py` and not start with `-`; arguments are passed as a list, never through a shell | built, tested (6d) |
+| A11 | MergeGuard down, slow or wrong | the CI step waits at most 3 min, then runs the full suite and says why; stale heads and failed jobs publish or fall back to full; the check run never blocks a merge | built, tested (6d) |
+| A12 | Leaked key or secret | `.env` and `*.pem` are git-ignored; the minimum permissions (PR read, contents read, checks write, metadata read) limit the damage | 6a (.gitignore); 6e (registration) |
+| A13 | Key committed or copied into the repo | the key loader refuses any path that resolves inside the project folder (symlinks followed) | built, tested (6b) |
+| A14 | A stolen installation token does wide damage | tokens are narrowed to one repo and three permissions, kept in memory only, never logged, and expire within the hour | built, tested (6b) |
+| A15 | Token sent to the wrong host | the transport allows only https://api.github.com, with no redirects, user info or port | built, tested (6b) |
+| A16 | A MergeGuard check run blocks merges | only the `neutral` conclusion can be posted | built, tested (6b) |
+| A17 | Cache poisoning (a wrong parse stored under a blob sha) | the content is checked against its git blob sha before parsing; a mismatch runs the full suite and caches nothing | built, tested (6c) |
+| A18 | Stale analysis (a push lands mid-analysis) | the head is checked before and after listing files; if it moved, the job is `stale` and the newer job answers | built, tested (6c) |
+
+### What we deliberately do NOT claim
+- **Selection quality on a new repo.** S1's numbers come from sympy
+  and rich. On a new repo it is unmeasured, which is why every fallback
+  runs the full suite.
+- **Protection if the webhook secret leaks.** A forged webhook could
+  then queue jobs. It still cannot choose the selection, because the
+  worker reads everything from GitHub itself (6c).

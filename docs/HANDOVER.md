@@ -706,3 +706,37 @@ still open.
 - **Uncommitted:** D-017 phases 1-2 with amendments A and B, plus D-018.
 - Tests: 490 pass.
 
+## Session 2026-12-21 (cont.): D-019 accepted; step 6a built (uncommitted)
+- **The App's webhook receiver** is in `mergeguard/app/`, with its own
+  `data/app.sqlite`:
+  - signature, size, header and payload checks;
+  - delivery dedupe;
+  - a job queue with supersede.
+- **New runtime dependencies:** fastapi and uvicorn. **New dev
+  dependency:** httpx.
+- **6b built too:** `mergeguard/app/github_app.py` (App JWT, a narrowed
+  installation token, check-run create/update). New dependency:
+  `pyjwt[crypto]`. Tests: 578 pass.
+- **6c built too:** `mergeguard/app/analysis.py` (PR head, files,
+  tree and blobs, then the S1 decision with the risk label) and store
+  version 2, `blob_parse`, which holds parsed imports only. Tests: 614
+  pass.
+- **6d built too:**
+  - the worker thread (claim, then `in_progress`, analysis, `neutral`
+    result, `job_results`);
+  - the publisher;
+  - `ci/mergeguard_ci.py` and `ci/example-workflow.yml`;
+  - an end-to-end test with only GitHub faked.
+
+  Tests: 670 pass.
+- **Next: 6e, the live test.** The user registers the App, keeps the
+  key outside the repo, writes `.env`, picks a relay and creates a
+  small demo repo. Then we start uvicorn and open a PR.
+- **The user still has to do these before 6e:**
+  - register the App;
+  - keep the key outside the repo;
+  - create `.env` with `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH`
+    and `GITHUB_WEBHOOK_SECRET`;
+  - pick a relay (smee.io or a Cloudflare quick tunnel).
+- **The sympy fork** is still waiting on GitHub Support.
+

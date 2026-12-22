@@ -8,3 +8,5 @@ venv/
 data/raw/
 *.sqlite
 *.db
+*.pem
+*.private-key.pem

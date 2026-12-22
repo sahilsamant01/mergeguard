@@ -1839,3 +1839,325 @@ random expectation in brackets:
   - The gate is reconsidered only if ts2 shows the score ranking
     failing commits above random, under a new decision entry.
 
+
+## D-019 (ACCEPTED 2026-12-21; 6a-6d built, 6e (live) to come): Step 6 GitHub App: webhook to check run, S1 selection with a risk label, a CI step that runs full on any doubt
+**Context:**
+- **What runs:**
+  - the selector is S1 (frozen, D-015);
+  - the risk score is a label only, with the gate off (D-018);
+  - S1 needs, per PR head: the changed files, the test files present,
+    and the static import graph.
+- **The brief:** webhooks, a background job queue, a check run or PR
+  comment. Python, FastAPI, SQLite, a simple job queue, free hosting.
+  Target: webhook-to-result latency.
+- **Hard rules:**
+  - never execute PR code on the server;
+  - never skip tests silently;
+  - verify webhook signatures;
+  - least-privilege permissions;
+  - never commit the private key;
+  - no paid service without asking.
+- **What exists:**
+  - `GitHubClient` (GET only, disk cache, token provider injectable);
+  - `imports.parse_imports` and `reads_tree` (`ast` only, size-capped);
+  - `Graph`, `evaluate.Context` and `classify`, `selector.s1`,
+    `risk.score`.
+  - The project has no runtime dependencies yet.
+
+**Decision:**
+1. **Output is a check run named "MergeGuard",** never a PR comment.
+   - Conclusion: always `neutral`. It never blocks a merge.
+   - Title, for example: "Run 3 of 40 test files · risk medium (34)",
+     or "Run the full suite: hub module changed".
+   - Summary: the S1 reason, plus the risk reasons in plain words. No
+     LLM.
+   - Text: a fenced JSON block for machines:
+     `{"version":1,"head_sha":…,"mode":"select"|"full","files":[…],"reason":…,"risk":{…}}`.
+2. **Permissions (the minimum):**
+   - Pull requests: read. This is needed to receive `pull_request`
+     events and list PR files.
+   - Contents: read. This covers trees and blobs.
+   - Checks: read and write.
+   - Metadata: read (mandatory).
+   - **Event:** `pull_request` (opened, synchronize, reopened). Nothing
+     else.
+3. **Webhook receiver** (FastAPI, one endpoint `POST /webhook`):
+   - Verify `X-Hub-Signature-256`, HMAC-SHA256 over the raw body,
+     compared in constant time, **before parsing JSON**. Reject with 401
+     otherwise.
+   - Cap the body at 1 MB.
+   - Store `X-GitHub-Delivery` (insert-only). A repeat delivery is
+     acknowledged and ignored, which stops replays.
+   - Enqueue a job `(installation, repo, pr, head_sha, base_sha)` and
+     return 202 well within GitHub's 10 s limit. No GitHub calls happen
+     in the request.
+4. **Job queue:** a SQLite table plus one worker thread in the same
+   process, with no Redis or Celery.
+   - Jobs go `queued → running → done | failed | superseded`.
+   - A newer head for the same PR supersedes older queued jobs.
+   - The App has its own database file, `data/app.sqlite`, with its own
+     small migrations. It is kept separate from the 1.5 GB research
+     database, which the App never reads.
+5. **Analysis (the server reads, never runs):**
+   - App JWT (RS256), then an installation token, held in memory only.
+     The private key is read from a path in `.env`, kept outside the
+     repo; `*.pem` is added to `.gitignore`.
+   - **PR files** (paginated, never cached: they change per push): path,
+     status, additions, deletions.
+   - **Head tree** (recursive, one call). Test files are the tree paths
+     where `classify` says test.
+   - **`.py` blobs:** fetched only when their blob sha isn't cached. The
+     cache keeps the **parsed imports and the tree-reader flag, keyed by
+     blob sha, never the source**. Blobs are content-addressed, so they
+     are never downloaded twice.
+   - Then `Context`, `selector.s1()` and `risk.score()`, using the frozen
+     code unchanged.
+   - **Full suite, with the reason stated, on any doubt:**
+     - the PR has 3,000 or more files (the API cap);
+     - the tree is truncated;
+     - more than 2,000 uncached `.py` blobs (rate budget);
+     - any API error or timeout;
+     - S1's own fallbacks.
+     - A worker crash still posts a "full suite: MergeGuard error" check
+       run when it can.
+6. **CI step** (`ci/mergeguard_ci.py`, standard library only, copied
+   into the user's workflow):
+   - Waits up to 3 min for the MergeGuard check run on the head sha. It
+     accepts it **only if its `app.id` equals the configured MergeGuard
+     App id**, so another App can't spoof a tiny selection.
+   - It runs pytest on the listed files only when **all** of these hold:
+     - mode is `select`;
+     - the JSON parses;
+     - the `head_sha` matches;
+     - every path exists in the checkout and ends in `.py`;
+     - no path starts with `-`.
+   - Otherwise it runs the full suite, printing why. Arguments are
+     passed as a list, never through a shell.
+   - It needs only `checks: read` on the workflow's `GITHUB_TOKEN`.
+   - Running PR code here is normal CI. The rule is about the
+     MergeGuard server.
+7. **Latency:** every job records webhook received → check run posted,
+   and the status page reports the median and p95.
+8. **Hosting for step 6: local only.** Uvicorn runs on the laptop, and a
+   free webhook relay forwards GitHub's deliveries. **The user picks the
+   relay before 6e:**
+   - smee.io: free, no account;
+   - a Cloudflare quick tunnel: free, no account.
+
+   Both are third parties that see the webhook payloads of the demo
+   repo only. Signatures are still verified at our end, because the
+   secret is never given to the relay. Public free hosting is a step-7
+   question.
+9. **New dependencies (all free, open source):** `fastapi`, `uvicorn`,
+   `pyjwt[crypto]` (RS256 needs `cryptography`; the standard library
+   can't sign RSA). Signatures use the standard library's `hmac`.
+10. **Build in five one-change steps.** Each stops for review:
+    - **6a:** receiver, signature check, delivery dedupe, job table, and
+      THREAT.md section 2. Tests use signed fake payloads, with no
+      network.
+    - **6b:** App auth (JWT → installation token) and a check-run
+      POST/PATCH, with a fake HTTP layer in tests.
+    - **6c:** the analysis worker: PR files, tree and blobs, then a
+      decision, with every fallback tested.
+    - **6d:** the check-run publisher, `ci/mergeguard_ci.py` and an
+      example workflow.
+    - **6e:** a live smoke test on the user's own small demo repo. **The
+      user does these steps:**
+      - registers the App;
+      - downloads the key to outside the repo;
+      - creates `.env` (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH`,
+        `GITHUB_WEBHOOK_SECRET`);
+      - creates the demo repo.
+
+      I give the exact settings.
+
+**Assumptions:**
+- **Changed files are the PR's files** (the diff against the merge
+  base), the same as the replay labels.
+- **The demo repo is small** (well under 2,000 `.py` files).
+- **One App installation, one repo** at first.
+
+**Rejected (to ALTERNATIVES):**
+- **A PR comment:** needs write access to issues or PRs, and is noisy.
+- **A personal token instead of an App:** broader access, and the brief
+  says App.
+- **Polling instead of webhooks:** slower, and costs rate limit.
+- **A Redis, Celery or RQ queue:** an extra service for one worker.
+- **Downloading a tarball per push:** re-downloads everything, and
+  extracting archives is a risk.
+- **Storing source blobs:** keeping only the parsed imports holds less
+  of other people's code.
+- **Running anything on the server,** including collection: forbidden.
+- **An LLM explanation now:** optional, later, off by default.
+
+**As built, 6a (2026-12-21):**
+- **Code:**
+  - `mergeguard/app/webhook.py`: `verify_signature`, `parse_job`,
+    `create_app(store_path, secret)` and the uvicorn factory
+    `app_from_env`.
+    - `app_from_env` reads `GITHUB_WEBHOOK_SECRET` and the optional
+      `MERGEGUARD_APP_DB`, and refuses to start without a secret.
+    - Endpoints: `POST /webhook` and `GET /healthz`. There are no docs
+      or OpenAPI pages.
+  - `mergeguard/app/store.py`: its own versioning with `PRAGMA
+    user_version`, refusing a store newer than the code.
+  - `app/migrations/001_webhook.sql`:
+    - `deliveries`, insert-only;
+    - `jobs`, with a states CHECK and validated shas.
+- **Deviation:** `httpx` was added as a **dev-only** dependency,
+  because FastAPI's test client needs it. Starlette prints a
+  deprecation warning about it from inside the test client.
+- **Other changes:**
+  - `.gitignore` now lists `*.pem`;
+  - THREAT.md section 2 is written: threats A1-A12, of which A1-A6 are
+    built.
+- **Tests:** 47 new. Mutation check: 21 of 21 killed, after 5 tests
+  were added for gaps the first pass found:
+  - a non-ASCII signature header (it would have been a 500, not a 401);
+  - each body-size check on its own;
+  - a repo name of `..`;
+  - `create_app` with an empty secret.
+- **Real server check:** uvicorn on localhost with a throwaway secret.
+  - signed → 202 queued; the same delivery again → 200 duplicate;
+    forged → 401;
+  - one delivery and one job were stored.
+
+**As built, 6b (2026-12-21):**
+- **`mergeguard/app/github_app.py`:**
+  - `app_jwt`: RS256, with iat at now - 60 and exp at now + 540.
+  - `load_private_key`: refuses a key that resolves inside the project
+    folder, symlinks included, and anything that isn't a PEM private
+    key.
+  - `credentials_from_env`: reads `GITHUB_APP_ID` and
+    `GITHUB_APP_PRIVATE_KEY_PATH`.
+  - `InstallationAuth`:
+    - **the token is narrowed** to the one repo and to checks: write,
+      contents: read and pull_requests: read;
+    - it is kept in memory and renewed 5 minutes before it expires;
+    - `repr` hides it.
+  - `AppClient.create_check_run` / `update_check_run`:
+    - only the conclusion `neutral` is allowed;
+    - a conclusion is required exactly when the status is completed;
+    - output fields are capped at 65,535 characters;
+    - the repo must be the token's repo.
+  - **The transport** talks only to https://api.github.com, with no
+    redirects, no user info in the URL and no custom port.
+  - **Retries:** a 401 refreshes the token once, and 5xx is retried
+    twice with backoff. The error text never includes the token or the
+    key.
+- **New dependency:** `pyjwt[crypto]` (pulls in `cryptography`).
+- **Tests:** 41 new, all against a fake HTTP layer, with no network and
+  no real key; the test key is generated in memory. Mutation check: 26
+  of 26 killed, after 3 tests were added:
+  - a 401 that persists (otherwise an endless loop);
+  - bad check-run ids;
+  - output of exactly 65,535 characters.
+- **Not yet done:** nothing has talked to the real GitHub. That happens
+  in 6e, with the user's registered App.
+
+**As built, 6c (2026-12-21):**
+- **`mergeguard/app/analysis.py`:**
+  `analyze(github, conn, repo, pr, head_sha) -> Decision(mode select | full | stale, files, reason, risk, test_files, blobs_fetched)`.
+  - **Reads:**
+    - the PR head, before and after listing its files; if it moved, the
+      result is `stale`;
+    - the PR files (paged by 100; 3,000 means GitHub's cap was hit, so
+      the full suite runs);
+    - the recursive head tree;
+    - only the `.py` blobs not parsed before.
+  - **Blobs are checked against their git sha** before parsing. A
+    mismatch runs the full suite, and nothing is cached for it.
+    - Symlinks, submodules and files over 1 MB are never downloaded.
+      The `.py` ones count as unparseable.
+  - **The decision:**
+    - the frozen `s1()` picks the selection, and its fallbacks pass
+      through with their own reasons;
+    - the frozen `risk.score()` is attached as a label.
+  - **The full suite runs, with a stated reason,** on:
+    - a truncated tree;
+    - more than 2,000 first-time blobs;
+    - an unknown file status;
+    - any GitHub error or malformed answer;
+    - any error of our own ("MergeGuard error (Type)").
+- **Store version 2 (`002_blob_parse.sql`):** `blob_parse(blob_sha,
+  imports JSON or NULL, reads_tree, parsed_at)`. It is insert-only and
+  holds **no source**.
+- **`AppClient.get(path)`:** only `/repos/...` paths, and no `..`.
+- **Not done in 6c:** taking jobs from the queue and publishing. That
+  is 6d, so that analysing and posting are reviewed separately.
+- **Tests:** 32 new, against a fake GitHub. Mutation check: 21 of 22
+  killed, after 5 tests were added:
+  - a page of exactly 99 files;
+  - a submodule named `*.py`;
+  - line counts reaching the risk score;
+  - a non-base64 blob label;
+  - `get` path guards.
+
+  The one survivor is equivalent: test files must end in `.py`, so
+  listing them from `.py` paths or from all blobs gives the same set.
+
+**As built, 6d (2026-12-21):**
+- **`mergeguard/app/publish.py`:** title, summary and text, plus one
+  ```` ```mergeguard-json ```` block (`version`, `head_sha`, `mode`,
+  `files`, `reason`, `risk`).
+  - A **stale** head is published as `full` ("superseded by a newer
+    push"), so the CI of an old head never waits or skips.
+  - A selection too large for GitHub's 65,535 characters becomes
+    `full`.
+  - The title is capped at 255 characters, and reasons at 500.
+  - A `full` result never lists files.
+- **`mergeguard/app/worker.py`:**
+  - `claim_next` takes the oldest queued job; `requeue_interrupted`
+    re-queues only jobs left `running`.
+  - `process`:
+    1. logs in;
+    2. posts an `in_progress` check run;
+    3. analyses;
+    4. completes the run as `neutral`, or creates a completed one if
+       step 2 failed.
+  - It records `job_results`, including latency from webhook received
+    to result posted.
+  - A failed login or a failed publish marks the job `failed`, and the
+    CI step's timeout then runs the full suite.
+  - `clients_from_env` keeps one client per (installation, repo).
+    `Worker` is a thread with stop.
+  - Wired into `webhook.create_app(worker=...)` through FastAPI's
+    lifespan. `app_from_env` starts it.
+- **Store version 3 (`003_job_results.sql`):** insert-only.
+- **`ci/mergeguard_ci.py`** (standard library only, copied into the
+  user's repo):
+  - It waits up to `MERGEGUARD_WAIT` (default 180 s, at most 3,600),
+    polling every 10 s.
+  - It accepts only a **completed** run from the **configured App id**
+    (the latest one).
+  - **Runs the selected files only if all of these hold:**
+    - version 1, and the head sha matches;
+    - mode is `select`;
+    - the list holds non-empty strings;
+    - each path ends in `.py`, doesn't start with `-`, resolves inside
+      the checkout (symlinks followed) and exists.
+  - Otherwise it runs the full suite and prints why. Missing or bad
+    settings and network errors also run the full suite.
+  - The pytest command is a list, never a shell string, and the token
+    goes only to https://api.github.com.
+  - It returns pytest's exit code.
+- **`ci/example-workflow.yml`:**
+  - `pull_request`, with permissions `contents: read` and
+    `checks: read`;
+  - the pinned checkout and setup-python actions (the same pins as the
+    replay workflow), with `persist-credentials: false`.
+- **Tests:** 57 new, including an **end-to-end test**:
+  - a signed webhook goes through the real receiver, queue, worker
+    thread, analysis, check run and CI decision, with only GitHub faked;
+  - result: "Run 1 of 8 test files", and CI runs `tests/test_core.py`.
+- **Mutation check:** 38 of 38 killed, after 6 tests were added or
+  tightened:
+  - a full result listing files;
+  - re-queuing only `running` jobs;
+  - the fallback run carrying the output;
+  - the exact wait cut-off;
+  - the stated reason for each bad setting;
+  - a whitespace-only token.
+- **Not yet done:** the real GitHub. 6e needs the user's registered
+  App, key, `.env`, relay and demo repo.
+
