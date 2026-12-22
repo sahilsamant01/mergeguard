@@ -2200,7 +2200,7 @@ random expectation in brackets:
   the fix was a new secret in both places.
 
 
-## D-020 (ACCEPTED 2026-12-22; 7a built, 7b-7e to come): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
+## D-020 (ACCEPTED 2026-12-22; 7a-7b built, 7c-7e to come): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
 **Context:**
 - The brief's step 7: "Install on my own test repo, record a demo,
   publish the replay results." The install is done (D-019, 6e).
@@ -2241,3 +2241,22 @@ random expectation in brackets:
 **What could go wrong:** over-claiming with n = 4; a secret in an old
 commit that the current tree does not show; a curve that mixes dev and
 held-out points.
+
+**As built, 7a:** the CI reason now reads "running the full suite: hub
+module changed (MergeGuard's choice)"; 4 of 4 mutants killed; pushed to
+the demo repo's `main` (f989d62 there).
+
+**As built, 7b:** `mergeguard/curve.py` writes
+`docs/reports/curve-{sympy,rich}.svg` from the stored `heldout_runs` rows
+(opened read-only). Palette: the reference categorical slots 1-3 (S1
+blue, imports orange, path aqua), validated all-pairs for scatter; the
+random line and full suite in neutral grey. 26 tests; 20 of 20 mutants
+killed after adding tick and prefix tests and removing a dedupe the data
+can never trigger.
+- **What the curve shows, for the README (7c):**
+  - **sympy:** S1 (66.9% saved, 4 of 4) sits far above the random line;
+    the path rule C saves more (70-79%) but catches 2 of 4.
+  - **rich:** the path rule C at L1 catches 7 of 7 on dev and 4 of 4 on
+    held-out while saving more than S1 (59.6% vs 41.5% dev, 32.0% vs
+    24.4% held-out). S1 was chosen on sympy, where C misses; on rich, S1
+    is not the best rule. The README must say so.

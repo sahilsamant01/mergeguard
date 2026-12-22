@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="420" viewBox="0 0 920 420" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="sympy/sympy: test time saved against failing commits caught, dev and held-out">
+<rect width="920" height="420" fill="#ffffff"/>
+<text x="30" y="26" font-size="16" fill="#191919" text-anchor="start" font-weight="bold">sympy/sympy: test time saved vs failing commits caught</text>
+<g class="panel" data-panel="dev">
+<text x="70" y="48" font-size="14" fill="#191919" text-anchor="start" font-weight="bold">Dev (S1 was tuned here)</text>
+<line x1="70" y1="330" x2="410" y2="330" stroke="#e6e6e6"/>
+<text x="62" y="334" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">0</text>
+<line x1="70" y1="297.5" x2="410" y2="297.5" stroke="#e6e6e6"/>
+<text x="62" y="301.5" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">1</text>
+<line x1="70" y1="265" x2="410" y2="265" stroke="#e6e6e6"/>
+<text x="62" y="269" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">2</text>
+<line x1="70" y1="232.5" x2="410" y2="232.5" stroke="#e6e6e6"/>
+<text x="62" y="236.5" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">3</text>
+<line x1="70" y1="200" x2="410" y2="200" stroke="#e6e6e6"/>
+<text x="62" y="204" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">4</text>
+<line x1="70" y1="167.5" x2="410" y2="167.5" stroke="#e6e6e6"/>
+<text x="62" y="171.5" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">5</text>
+<line x1="70" y1="135" x2="410" y2="135" stroke="#e6e6e6"/>
+<text x="62" y="139" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">6</text>
+<line x1="70" y1="102.5" x2="410" y2="102.5" stroke="#e6e6e6"/>
+<text x="62" y="106.5" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">7</text>
+<line x1="70" y1="70" x2="410" y2="70" stroke="#e6e6e6"/>
+<text x="62" y="74" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">8</text>
+<text x="70" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">0%</text>
+<text x="155" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">25%</text>
+<text x="240" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">50%</text>
+<text x="325" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">75%</text>
+<text x="410" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">100%</text>
+<text x="240" y="368" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">share of full-suite test time saved</text>
+<text transform="translate(30,200) rotate(-90)" font-size="12" fill="#666666" text-anchor="middle">failing commits caught (of 8)</text>
+<polyline points="70,70 103.9,80.4 171.7,106.7 240,143.1 307.8,193.4 341.7,226.8 375.6,269.7 392.8,297.1" fill="none" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="5 4"/>
+<circle class="pt full" cx="70" cy="70" r="5" fill="#8a8a8a" stroke="#ffffff" stroke-width="2"><title>A: full suite: 0.0% saved, 8 of 8 caught</title></circle>
+<circle class="pt path" cx="250.1" cy="232.5" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>C: near L0: 53.0% saved, 3 of 8 caught</title></circle>
+<circle class="pt path" cx="337.2" cy="265" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>C: near L1: 78.6% saved, 2 of 8 caught</title></circle>
+<circle class="pt path" cx="348.4" cy="232.5" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>C: near L2: 81.9% saved, 3 of 8 caught</title></circle>
+<circle class="pt path" cx="344.6" cy="232.5" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>C: near L3: 80.8% saved, 3 of 8 caught</title></circle>
+<circle class="pt imports" cx="320.5" cy="135" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>D: imports depth 1: 73.7% saved, 6 of 8 caught</title></circle>
+<circle class="pt imports" cx="191.8" cy="135" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>D: imports depth 2: 35.8% saved, 6 of 8 caught</title></circle>
+<circle class="pt imports" cx="125.4" cy="70" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>D: imports depth 3: 16.3% saved, 8 of 8 caught</title></circle>
+<circle class="pt imports" cx="322.1" cy="135" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>D: imports depth 1 + near L2: 74.1% saved, 6 of 8 caught</title></circle>
+<circle class="pt s1" cx="319.2" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 part: D1 + tree readers: 73.3% saved, 8 of 8 caught</title></circle>
+<circle class="pt s1" cx="283.8" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 with hub 5%: 62.9% saved, 8 of 8 caught</title></circle>
+<circle class="pt s1" cx="306.5" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 with hub 10%: 69.5% saved, 8 of 8 caught</title></circle>
+<circle class="pt s1" cx="317.5" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 with hub 25%: 72.8% saved, 8 of 8 caught</title></circle>
+<circle class="pt s1" cx="317.9" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 with hub 40%: 72.9% saved, 8 of 8 caught</title></circle>
+<circle class="pt s1" cx="315.9" cy="70" r="7" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1: D1 + tree readers + hub 15%: 72.3% saved, 8 of 8 caught</title></circle>
+<text x="315.9" y="94" font-size="12" fill="#191919" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke">S1: 72.3% saved, 8 of 8 caught</text>
+</g>
+<g class="panel" data-panel="heldout">
+<text x="520" y="48" font-size="14" fill="#191919" text-anchor="start" font-weight="bold">Held-out (scored once, never tuned on)</text>
+<line x1="520" y1="330" x2="860" y2="330" stroke="#e6e6e6"/>
+<text x="512" y="334" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">0</text>
+<line x1="520" y1="265" x2="860" y2="265" stroke="#e6e6e6"/>
+<text x="512" y="269" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">1</text>
+<line x1="520" y1="200" x2="860" y2="200" stroke="#e6e6e6"/>
+<text x="512" y="204" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">2</text>
+<line x1="520" y1="135" x2="860" y2="135" stroke="#e6e6e6"/>
+<text x="512" y="139" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">3</text>
+<line x1="520" y1="70" x2="860" y2="70" stroke="#e6e6e6"/>
+<text x="512" y="74" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">4</text>
+<text x="520" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">0%</text>
+<text x="605" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">25%</text>
+<text x="690" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">50%</text>
+<text x="775" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">75%</text>
+<text x="860" y="348" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">100%</text>
+<text x="690" y="368" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">share of full-suite test time saved</text>
+<text transform="translate(480,200) rotate(-90)" font-size="12" fill="#666666" text-anchor="middle">failing commits caught (of 4)</text>
+<polyline points="520,70 553.6,95.6 621.7,147.8 689.9,199.9 757.7,251.8 791.8,277.9 825.9,303.9 842.9,317" fill="none" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="5 4"/>
+<circle class="pt full" cx="520" cy="70" r="5" fill="#8a8a8a" stroke="#ffffff" stroke-width="2"><title>A: full suite: 0.0% saved, 4 of 4 caught</title></circle>
+<circle class="pt path" cx="758.4" cy="200" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>C: near L0: 70.1% saved, 2 of 4 caught</title></circle>
+<circle class="pt path" cx="786.1" cy="200" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>C: near L1: 78.3% saved, 2 of 4 caught</title></circle>
+<circle class="pt path" cx="787.7" cy="200" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>C: near L2: 78.7% saved, 2 of 4 caught</title></circle>
+<circle class="pt path" cx="781.7" cy="200" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>C: near L3: 77.0% saved, 2 of 4 caught</title></circle>
+<circle class="pt imports" cx="751.5" cy="70" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>D: imports depth 1: 68.1% saved, 4 of 4 caught</title></circle>
+<circle class="pt imports" cx="592" cy="70" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>D: imports depth 2: 21.2% saved, 4 of 4 caught</title></circle>
+<circle class="pt imports" cx="544" cy="70" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>D: imports depth 3: 7.1% saved, 4 of 4 caught</title></circle>
+<circle class="pt imports" cx="751.9" cy="70" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>D: imports depth 1 + near L2: 68.2% saved, 4 of 4 caught</title></circle>
+<circle class="pt s1" cx="751.3" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 part: D1 + tree readers: 68.0% saved, 4 of 4 caught</title></circle>
+<circle class="pt s1" cx="714.1" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 with hub 5%: 57.1% saved, 4 of 4 caught</title></circle>
+<circle class="pt s1" cx="723.5" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 with hub 10%: 59.9% saved, 4 of 4 caught</title></circle>
+<circle class="pt s1" cx="748.8" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 with hub 25%: 67.3% saved, 4 of 4 caught</title></circle>
+<circle class="pt s1" cx="749.9" cy="70" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1 with hub 40%: 67.6% saved, 4 of 4 caught</title></circle>
+<circle class="pt s1" cx="747.5" cy="70" r="7" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>S1: D1 + tree readers + hub 15%: 66.9% saved, 4 of 4 caught</title></circle>
+<text x="747.5" y="94" font-size="12" fill="#191919" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke">S1: 66.9% saved, 4 of 4 caught</text>
+</g>
+<line x1="30" y1="386" x2="52" y2="386" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="58" y="390" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">random test files (no skill)</text>
+<circle cx="276.20000000000005" cy="386" r="5" fill="#00b894"/>
+<text x="293.2" y="390" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">path rule (C)</text>
+<circle cx="415.40000000000003" cy="386" r="5" fill="#f47230"/>
+<text x="432.4" y="390" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">imports (D)</text>
+<circle cx="541.8000000000001" cy="386" r="5" fill="#257de0"/>
+<text x="558.8" y="390" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">S1 and its hub variants</text>
+<text x="30" y="410" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">Held-out has only 4 failing commits: recall is shown above about 47% (95% confidence), not the 99% target. Grey dot: full suite.</text>
+</svg>
