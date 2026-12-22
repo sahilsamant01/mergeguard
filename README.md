@@ -52,7 +52,10 @@ Installed on a small public demo repo, [sahilsamant01/mergeguard-demo](https://g
 | [#4](https://github.com/sahilsamant01/mergeguard-demo/pull/4) | README only | Run the full suite: empty selection | all 9 tests | 7 s |
 | [#5](https://github.com/sahilsamant01/mergeguard-demo/pull/5) | one module, **server switched off** | none | all 9 tests, after a 3-minute wait | n/a |
 
-Decision time is from the webhook arriving to the check run being published.
+Decision time is from the webhook arriving to the check run being published. Screenshots and the CI
+logs: [docs/demo](docs/demo/README.md).
+
+![PR 1: MergeGuard's check run selects 1 of 8 test files](docs/demo/1-check-run-selects-one-file.jpg)
 
 ## How it works
 

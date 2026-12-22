@@ -2200,7 +2200,7 @@ random expectation in brackets:
   the fix was a new secret in both places.
 
 
-## D-020 (ACCEPTED 2026-12-22; 7a-7c built, 7d-7e to come): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
+## D-020 (ACCEPTED 2026-12-22; 7a-7d built, 7e to come): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
 **Context:**
 - The brief's step 7: "Install on my own test repo, record a demo,
   publish the replay results." The install is done (D-019, 6e).
@@ -2271,3 +2271,15 @@ results or the reports, and every claim about S1, the failure label and
 the fallbacks was checked against the code; four wording errors were
 fixed that way. Every local link resolves. Not yet seen rendered on
 GitHub (mermaid and the SVG): that check comes with 7e.
+
+**As built, 7d:** `docs/demo/README.md` with two screenshots taken in the
+built-in browser, signed out (PR 1's check run selecting 1 of 8 files;
+PR 2's check run choosing the full suite), the unedited CI log lines of
+PRs 1-5 from `gh run view --log`, and a 60-second recording script. The
+main README links the page and shows PR 1's check run.
+- **Changed from the plan:** no CI-log screenshots, because GitHub shows
+  workflow logs only to signed-in users; the log lines are kept as text
+  instead, which is also what a visitor could not otherwise see.
+- **Correction:** re-running PR 2's workflow did not pick up the 7a
+  wording, because a re-run reuses the original merge commit. The demo
+  page says PRs 2-4 predate 7a and shows the new wording.
