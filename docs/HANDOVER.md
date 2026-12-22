@@ -764,3 +764,23 @@ still open.
   D-016 as the headline. The sympy fork is still waiting on GitHub
   Support.
 
+
+## Session 2026-12-22 (cont.): step 7 done; MergeGuard is public
+- **Public repo:** https://github.com/sahilsamant01/mergeguard (MIT),
+  pushed from `main` after a full-history audit (D-020, "7e audit"): no
+  secret in any of the 27 commits. The user chose to keep the Gmail
+  author address on the history; new commits here use the GitHub noreply
+  address (local git config).
+- **Step 7 (D-020):** 7a CI wording, 7b the curves
+  (`python -m mergeguard.curve`), 7c the README, 7d `docs/demo/` with
+  screenshots and the CI logs, 7e audit, license and publish.
+- **Seen on GitHub:** the README, tables, curve, screenshot and license
+  render. The mermaid diagram renders but is wide and small (left to
+  right); a top-down layout would read better.
+- **Findings to remember for interviews:** on rich the path rule C beats
+  S1; test time saved is not CI time saved (about 40% of a sympy job);
+  recall is shown above about 47%, not 99%.
+- **Still the user's:** `docs/LEARNING.md`, the quiz answers, an optional
+  60-second recording (script in `docs/demo/README.md`).
+- **Open:** the sympy fork still waits on GitHub Support; more held-out
+  failures are the only way to get near the 99% bar (D-017 phases 3-5).
