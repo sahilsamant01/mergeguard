@@ -2200,7 +2200,7 @@ random expectation in brackets:
   the fix was a new secret in both places.
 
 
-## D-020 (ACCEPTED 2026-12-22; 7a-7d built, 7e to come): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
+## D-020 (ACCEPTED 2026-12-22; 7a-7e built): Step 7 demo and README: tidy CI text, a stored-results curve, an honest README, screenshots, a history audit before going public
 **Context:**
 - The brief's step 7: "Install on my own test repo, record a demo,
   publish the replay results." The install is done (D-019, 6e).
@@ -2283,3 +2283,24 @@ main README links the page and shows PR 1's check run.
 - **Correction:** re-running PR 2's workflow did not pick up the 7a
   wording, because a re-run reuses the original merge commit. The demo
   page says PRs 2-4 predate 7a and shows the new wording.
+
+**7e audit (2026-12-22), all 27 commits, before any push:**
+- **No secret anywhere in the history:** no `.env`, key, `.pem`, SQLite or
+  `data/` file was ever committed (only `data/.gitkeep`). No token or key
+  pattern (GitHub `ghp_`/`github_pat_`/`ghs_`..., Groq `gsk_`, AWS, Slack,
+  `sk-`, PEM private-key headers) in any blob of any commit; the scan was
+  checked against a planted token. The only 64-hex strings are the two
+  frozen-code digests (S1 and the risk score). No smee channel URL.
+- **No local paths** with the username; the two `user@...` strings are test
+  URLs for the userinfo checks.
+- **Size:** the largest blob is `docs/DECISIONS.md` at 111 KB.
+- **Personal data, for the user to decide:** every commit's author and
+  committer email is the user's personal Gmail address, and the 7 commits on
+  the already-public demo repo carry it too. Rewriting the main repo's
+  history would change the commit hashes the held-out reports cite
+  (`4aede45...`, `9635091...`) as provenance.
+- **No LICENSE yet.**
+- **User's decisions:** keep the history as it is (the email is already
+  public on the demo repo; the held-out provenance hashes stay valid);
+  new commits in this repo use the GitHub noreply address; MIT license;
+  publish as the public repo `sahilsamant01/mergeguard`.
