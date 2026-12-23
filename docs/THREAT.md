@@ -114,6 +114,8 @@ never merged, so most of this code was never reviewed by a maintainer.
 | A16 | A MergeGuard check run blocks merges | only the `neutral` conclusion can be posted | built, tested (6b) |
 | A17 | Cache poisoning (a wrong parse stored under a blob sha) | the content is checked against its git blob sha before parsing; a mismatch runs the full suite and caches nothing | built, tested (6c) |
 | A18 | Stale analysis (a push lands mid-analysis) | the head is checked before and after listing files; if it moved, the job is `stale` and the newer job answers | built, tested (6c) |
+| A19 | A pull request from a fork | the App reads the PR's files by commit through the base repo's API and posts the check run there; the workflow needs only `checks: read`, which a fork PR's read-only token has; GitHub asks maintainers to approve first-time contributors' workflows | designed for, **not tested live** |
+| A20 | A pull request edits its own CI to skip tests | on `pull_request`, the PR's own workflow and `ci/mergeguard_ci.py` run, so MergeGuard cannot stop this; the target repo should require review of `.github/` and `ci/` (CODEOWNERS, branch protection) | not preventable by MergeGuard; documented in the README |
 
 ### What we deliberately do NOT claim
 - **Selection quality on a new repo.** S1's numbers come from sympy

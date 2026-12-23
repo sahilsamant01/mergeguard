@@ -2304,3 +2304,16 @@ main README links the page and shows PR 1's check run.
   public on the demo repo; the held-out provenance hashes stay valid);
   new commits in this repo use the GitHub noreply address; MIT license;
   publish as the public repo `sahilsamant01/mergeguard`.
+
+**After 7e (2026-12-23), an interview-readiness review:**
+- **Verified:** the held-out split is by time (newest 30% of PRs by
+  creation date; every held-out PR is newer than every dev PR); a
+  selector sees only the commit's changed files, test files and import
+  map, never outcomes, durations or other commits.
+- **New finding, now in the README:** on held-out, S1 does no better than
+  D1 alone (sympy 68.1% saved for D1 against 66.9% for S1, both 4 of 4);
+  the tree readers and hub fallback cost 1.2 points and caught nothing
+  extra there.
+- **Added:** a held-out baseline table in the README; fork PRs (A19,
+  designed for, not tested live) and a PR editing its own CI (A20, not
+  preventable by MergeGuard) in THREAT.md and the README's limitations.

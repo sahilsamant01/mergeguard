@@ -19,12 +19,30 @@ suite caught.
 | sympy/sympy | 139 | **66.9%** | **4 of 4** | 35 (25%) | about 47% |
 | Textualize/rich | 43 | 24.4% | 4 of 4 | 32 (74%) | about 47% |
 
+**Against the baselines, held-out:**
+
+| strategy | sympy: time saved | sympy: caught | rich: time saved | rich: caught |
+|---|---|---|---|---|
+| full suite | 0% | 4 of 4 | 0% | 4 of 4 |
+| random test files, at about S1's saving | 69.9% | 1.2 of 4 | 29.0% | 2.8 of 4 |
+| path rule (C), best level | 78.7% | 2 of 4 | 32.0% | 4 of 4 |
+| direct importers only (D1) | 68.1% | 4 of 4 | 28.0% | 4 of 4 |
+| **S1** (D1 + tree readers + hub fallback) | **66.9%** | **4 of 4** | **24.4%** | **4 of 4** |
+
+Random rows are exact expectations, not samples. "Best level" is the path rule's level with the most time
+saved on held-out, which flatters it. Every strategy, with every level and threshold, is in the reports.
+
 ![sympy: test time saved against failing commits caught, dev and held-out](docs/reports/curve-sympy.svg)
 
 **What this shows:**
 - **On sympy, S1 cut test time by two thirds and still caught every held-out failure.** Picking random test
   files to save the same time catches about 1.2 of the 4. On the curve, S1 sits far above the random line;
   the simpler path rule (C) saves a little more but misses half the failures.
+- **On held-out, S1 does no better than its own core rule.** Direct importers alone (D1) also caught 4 of
+  4 on sympy and saved slightly more (68.1% against 66.9%). S1's extra parts, the tree readers and the hub
+  fallback, were added because D1 missed 2 of 8 failures on dev. On held-out they cost 1.2 points of saving
+  and caught nothing extra. They are insurance that has not yet paid off, and 4 failures are too few to say
+  whether it ever would.
 - **What this does not show: that S1 is safe.** S1 missed none of the held-out failures, but with only 4
   failing commits per repo the data shows recall above about 47% at 95% confidence. Pooling both repos
   (8 of 8 caught) raises that to about 69%; the repos differ, so the per-repo figures stay the main
@@ -110,12 +128,19 @@ The full list of threats and defences is in [THREAT.md](docs/THREAT.md). The mai
    forks (public repos on standard runners are free). A failure counts only if the PR caused it: the test
    fails on the PR's commit in two separate runs, and passed (or did not exist) on its base. Flaky and
    environment failures are excluded (the `pr_induced_failure` view).
-2. **Split before looking:** PRs were split into dev and held-out by PR, frozen, and the held-out set was
-   scored once. It cannot be reused (D-016).
+2. **Split by time, before looking:** each repo's PRs were ordered by creation date and the newest 30%
+   were held out, then the split was frozen (the database refuses changes to it). Every held-out PR is
+   newer than every dev PR: sympy's dev PRs end on 2026-08-09 and its held-out PRs start later that day;
+   rich's split at 2026-04-23/24. Splitting by PR keeps a PR's near-identical commits on one side. The
+   held-out set was scored once and cannot be reused (D-016). One caveat: rich's 4 held-out failures were
+   looked at during the pilot, before the split existed and before any selector did (D-010).
 3. **Baselines first:** random test files (exact expectations), a path-name rule (C) and import depths
    (D) were all scored before S1 was built, and S1 had to beat them on dev.
-4. **No leakage:** each selection uses only that commit's own files and import map, never later
-   history.
+4. **No leakage:** a selector receives only the commit's changed files, its test files and its own import
+   map, parsed at that commit. It never sees test outcomes, durations or any other commit; those are used
+   only afterwards, to score it. The hub threshold (15%) is a safety prior, not a tuned value. The
+   tree-reader rule came from studying dev misses, which is why the held-out score, not the dev score, is
+   the one reported.
 
 The dev set had 367 sympy and 133 rich PR commits; held-out had 139 and 43.
 
@@ -124,6 +149,14 @@ The dev set had 367 sympy and 133 rich PR commits; held-out had 139 and 43.
 - **Too few failures to claim safety:** 4 held-out failing commits per repo. Recall is only shown above
   about 47%.
 - **Two repos, Python only.** S1 relies on Python imports, and it lost to a simpler rule on rich.
+- **Pull requests from forks are not tested live.** By design they should work: the App reads a fork PR's
+  files by commit through the base repo's API and posts its check run there, and the workflow needs only
+  `checks: read`, which a fork PR's read-only token has. GitHub makes maintainers approve workflows from
+  first-time contributors.
+- **A pull request can edit its own CI.** On `pull_request` events, GitHub runs the PR's own copy of the
+  workflow and of `ci/mergeguard_ci.py`, so a malicious PR could change them to skip tests. That is true of
+  any CI, and MergeGuard cannot prevent it; require review of changes to `.github/` and `ci/` (for example
+  with CODEOWNERS) on the target repo.
 - **The risk score is not predictive** on this data. It is kept as a label because the brief asked for
   one, and it is labelled honestly.
 - **The server runs on a laptop** behind a smee.io relay for the demo. It is not hosted 24/7: hosting
