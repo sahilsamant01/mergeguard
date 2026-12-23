@@ -75,7 +75,7 @@ Installed on a small public demo repo, [sahilsamant01/mergeguard-demo](https://g
 Decision time is from the webhook arriving to the check run being published. Screenshots and the CI
 logs: [docs/demo](docs/demo/README.md).
 
-![PR 1: MergeGuard's check run selects 1 of 8 test files](docs/demo/1-check-run-selects-one-file.jpg)
+![Demo: MergeGuard picks 1 of 8 test files, runs the full suite when unsure, and falls back when its server is off](docs/demo/demo.gif)
 
 ## How it works
 

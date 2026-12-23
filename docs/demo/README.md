@@ -5,6 +5,11 @@ The App `mergeguard-dev-sahil` was installed on the public repo
 own test file, and a workflow that runs [the CI step](../../ci/mergeguard_ci.py). The server ran on a laptop,
 behind a smee.io relay. Setup: [SETUP_APP.md](../SETUP_APP.md). Decision: D-019, "As built, 6e".
 
+![The live demo as a 27-second GIF](demo.gif)
+
+The GIF is built from the screenshots on this page and the CI log lines below by
+[scripts/make_demo_gif.py](../../scripts/make_demo_gif.py). PR #5's long log line is wrapped onto two lines.
+
 ## One module changed: one test file runs
 
 [PR #1](https://github.com/sahilsamant01/mergeguard-demo/pull/1) changes `calc/text.py` and its test.
