@@ -25,9 +25,11 @@ suite caught.
 - **On sympy, S1 cut test time by two thirds and still caught every held-out failure.** Picking random test
   files to save the same time catches about 1.2 of the 4. On the curve, S1 sits far above the random line;
   the simpler path rule (C) saves a little more but misses half the failures.
-- **What this does not show: that S1 is safe.** With only 4 failing commits, the data shows recall above
-  about 47% at 95% confidence. This project's own bar is 99% before claiming safety, which would need
-  roughly 300 held-out failing commits. That is why the full suite stays the default whenever anything is
+- **What this does not show: that S1 is safe.** S1 missed none of the held-out failures, but with only 4
+  failing commits per repo the data shows recall above about 47% at 95% confidence. Pooling both repos
+  (8 of 8 caught) raises that to about 69%; the repos differ, so the per-repo figures stay the main
+  result. This project's own bar is 99% before claiming safety, which would need roughly 300 held-out
+  failing commits. That is why the full suite stays the default whenever anything is
   in doubt.
 - **On rich, S1 is not the best rule.** The simpler path rule also catches all 4 and saves more (32.0%
   against 24.4%; [curve](docs/reports/curve-rich.svg)). S1 was chosen on sympy, where the path rule misses.
