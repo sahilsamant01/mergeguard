@@ -24,7 +24,7 @@ it comes from the file names in the commit's git tree.
 ## The GitHub App
 
 ```mermaid
-flowchart LR
+flowchart TD
     GH[GitHub] -->|webhook, via a smee.io relay| W[webhook.py<br/>verify, dedupe, queue]
     subgraph laptop [One process on the laptop]
         W --> DB[(data/app.sqlite)]
