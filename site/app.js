@@ -109,7 +109,7 @@ function renderDetail() {
   const grid = el("div", { class: "cells", role: "img", "aria-label": full ? `All ${c.test_files} test files ran.` : `${picks(c)} of ${c.test_files} test files picked.` });
   cells(grid, c.test_files, picks(c), full);
 
-  const heading = el("h3", {}, "Pull request ");
+  const heading = el("h2", {}, "Pull request ");
   c.prs.forEach((p, i) => heading.append(i ? ", " : "", link(`https://github.com/${d.repo}/pull/${p}`, `#${p}`)));
   const parts = [
     heading,
@@ -118,22 +118,24 @@ function renderDetail() {
       ? `MergeGuard ran everything, because ${REASONS[c.reason] || c.reason}.`
       : `MergeGuard picked ${plural(picks(c), "test file")} of ${c.test_files}: ${duration(c.seconds_run)} of tests instead of ${duration(c.seconds)}.`),
     grid,
+    el("p", { class: "legend" }, el("span", { class: "ran" }, `${full ? c.test_files : picks(c)} ran`),
+      ...(full ? [] : [el("span", { class: "skipped" }, `${c.test_files - picks(c)} skipped`)])),
     el("p", { class: "key" }, "Each square is a test file. Teal ones ran."),
   ];
 
   if (c.failing) {
     const missed = [["d1", "following imports only"], ["path2", "matching file names"]].filter(([k]) => !caughtBy(c, k)).map(([, name]) => name);
     const box2 = el("div", { class: "outcome" },
-      el("h4", {}, `This change broke ${plural(c.n_failing, "test")}`), ...pathList(c.failing.map((t) => ["", t])),
+      el("h3", {}, `This change broke ${plural(c.n_failing, "test")}`), ...pathList(c.failing.map((t) => ["", t])),
       el("p", {}, caughtBy(c, "s1") ? "MergeGuard's run would have caught it." : "MergeGuard would have missed it."));
     if (missed.length) box2.append(el("p", {}, `Simpler rules that would have missed it: ${missed.join(" and ")}.`));
     parts.push(box2);
   }
 
-  parts.push(el("h4", {}, plural(c.n_changed, "changed file")), ...pathList(c.changed));
+  parts.push(el("h3", {}, plural(c.n_changed, "changed file")), ...pathList(c.changed));
   if (c.n_changed > c.changed.length) parts.push(el("p", { class: "key" }, `Only the first ${c.changed.length} are listed.`));
   for (const [rule, title] of Object.entries(RULES)) {
-    if (c.picked[rule]) parts.push(el("h4", {}, `${title} (${c.picked[rule].length})`), ...pathList(c.picked[rule].map((i) => ["", d.test_paths[i]])));
+    if (c.picked[rule]) parts.push(el("h3", {}, `${title} (${c.picked[rule].length})`), ...pathList(c.picked[rule].map((i) => ["", d.test_paths[i]])));
   }
   box.replaceChildren(...parts);
 }
