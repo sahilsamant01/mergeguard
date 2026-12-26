@@ -30,46 +30,66 @@
 </div></header>
 
 <main id="main">
-<section id="use">
-  <h1>Use it on your repo</h1>
-  <p class="intro">For Python projects that use pytest. There is no one-click install: you register your own free GitHub App and run the server yourself. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/SETUP_APP.md">The full guide</a> covers every step.</p>
-  <ol class="setup">
-    <li><h3>Get the code</h3>
-      <p>You need Python 3.12 or newer and <a href="https://docs.astral.sh/uv/">uv</a>.</p>
-      <pre><code>git clone https://github.com/sahilsamant01/mergeguard.git
+<section class="band head">
+  <div class="wrap guide">
+    <div class="guide-head">
+      <p class="eyebrow">Set it up yourself</p>
+      <h1>Use it on your repo</h1>
+      <p class="intro">For Python projects that use pytest. There is no one-click install: you register your own free GitHub App and run the server yourself. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/SETUP_APP.md">The full guide</a> covers every step.</p>
+    </div>
+    <ol class="setup">
+      <li>
+        <h2>Get the code</h2>
+        <p>You need Python 3.12 or newer and <a href="https://docs.astral.sh/uv/">uv</a>.</p>
+      <pre data-name="Terminal"><code>git clone https://github.com/sahilsamant01/mergeguard.git
 cd mergeguard
-uv sync</code></pre></li>
-    <li><h3>Register a GitHub App</h3>
-      <p><a href="https://github.com/settings/apps/new">Create one on GitHub</a>, subscribe it to pull request events, and give it four permissions: checks (write), contents (read), pull requests (read) and metadata (read). Then install it on your repo.</p></li>
-    <li><h3>Add your settings</h3>
-      <p>Put these in a file called <code>.env</code>. Keep the key file outside the project folder.</p>
-      <pre><code>GITHUB_WEBHOOK_SECRET=your-webhook-secret
+uv sync</code></pre>
+      </li>
+      <li>
+        <h2>Register a GitHub App</h2>
+        <p><a href="https://github.com/settings/apps/new">Create one on GitHub</a>, subscribe it to pull request events, and give it four permissions: checks (write), contents (read), pull requests (read) and metadata (read). Then install it on your repo.</p>
+      </li>
+      <li>
+        <h2>Add your settings</h2>
+        <p>Put these in a file called <code>.env</code>. Keep the key file outside the project folder.</p>
+      <pre data-name=".env"><code>GITHUB_WEBHOOK_SECRET=your-webhook-secret
 GITHUB_APP_ID=your-app-id
-GITHUB_APP_PRIVATE_KEY_PATH=/path/outside/the/project/key.pem</code></pre></li>
-    <li><h3>Start the server</h3>
-      <p>GitHub must be able to reach it. For a trial on your own computer, the guide uses a free relay.</p>
-      <pre><code>set -a; source .env; set +a
-uv run uvicorn --factory mergeguard.app.webhook:app_from_env --host 127.0.0.1 --port 8000</code></pre></li>
-    <li><h3>Add the CI step</h3>
-      <p>Copy <a href="https://github.com/sahilsamant01/mergeguard/blob/main/ci/mergeguard_ci.py">mergeguard_ci.py</a> into your repo's <code>ci</code> folder, and start from the <a href="https://github.com/sahilsamant01/mergeguard/blob/main/ci/example-workflow.yml">example workflow</a>.</p>
-      <pre><code>- run: python ci/mergeguard_ci.py -q
+GITHUB_APP_PRIVATE_KEY_PATH=/path/outside/the/project/key.pem</code></pre>
+      </li>
+      <li>
+        <h2>Start the server</h2>
+        <p>GitHub must be able to reach it. For a trial on your own computer, the guide uses a free relay.</p>
+      <pre data-name="Terminal"><code>set -a; source .env; set +a
+uv run uvicorn --factory mergeguard.app.webhook:app_from_env --host 127.0.0.1 --port 8000</code></pre>
+      </li>
+      <li>
+        <h2>Add the CI step</h2>
+        <p>Copy <a href="https://github.com/sahilsamant01/mergeguard/blob/main/ci/mergeguard_ci.py">mergeguard_ci.py</a> into your repo's <code>ci</code> folder, and start from the <a href="https://github.com/sahilsamant01/mergeguard/blob/main/ci/example-workflow.yml">example workflow</a>.</p>
+      <pre data-name="Workflow"><code>- run: python ci/mergeguard_ci.py -q
   env:
     GITHUB_TOKEN: ${{ github.token }}
     HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-    MERGEGUARD_APP_ID: "your-app-id"</code></pre></li>
-    <li><h3>Open a pull request</h3>
-      <p>A MergeGuard check appears with its pick and the reason. If the server is off, CI waits 3 minutes and runs everything.</p></li>
-  </ol>
+    MERGEGUARD_APP_ID: "your-app-id"</code></pre>
+      </li>
+      <li>
+        <h2>Open a pull request</h2>
+        <p>A MergeGuard check appears with its pick and the reason. If the server is off, CI waits 3 minutes and runs everything.</p>
+      </li>
+    </ol>
+  </div>
 </section>
 
-<section id="limits">
-  <h2>Know before you rely on it</h2>
-  <ul class="limits">
-    <li><strong>It can miss a failure.</strong> If a test depends on your change without importing it, MergeGuard may not see the link. Keep running the full suite on your main branch.</li>
-    <li><strong>It was measured on two projects.</strong> How well it picks on yours is unknown.</li>
-    <li><strong>Pull requests from forks</strong> should work, but have not been tested live.</li>
-    <li><strong>A pull request can edit its own CI.</strong> Require review for changes to your workflow and the <code>ci</code> folder.</li>
-  </ul>
+<section class="band tint">
+  <div class="wrap">
+    <p class="eyebrow">The limits</p>
+    <h2>Know before you rely on it</h2>
+    <ul class="limits">
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><p><strong>It can miss a failure.</strong> If a test depends on your change without importing it, MergeGuard may not see the link. Keep running the full suite on your main branch.</p></li>
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><p><strong>It was measured on two projects.</strong> How well it picks on yours is unknown.</p></li>
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><p><strong>Pull requests from forks</strong> should work, but have not been tested live.</p></li>
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><p><strong>A pull request can edit its own CI.</strong> Require review for changes to your workflow and the <code>ci</code> folder.</p></li>
+    </ul>
+  </div>
 </section>
 </main>
 

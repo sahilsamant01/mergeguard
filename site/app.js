@@ -202,18 +202,21 @@ function renderChart(box) {
 
 function addCopyButtons() {
   for (const pre of document.querySelectorAll(".setup pre")) {
-    const wrap = el("div", { class: "code" }), button = el("button", { type: "button", class: "copy" }, "Copy");
+    const label = el("span", {}, "Copy"), button = el("button", { type: "button", class: "copy" }, draw("svg", { class: "icon", viewBox: "0 0 24 24", "aria-hidden": "true" },
+      draw("rect", { width: 14, height: 14, x: 8, y: 8, rx: 2 }), draw("path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" })), label);
+    const wrap = el("div", { class: "code" });
     pre.replaceWith(wrap);
-    wrap.append(pre, button);
+    pre.tabIndex = 0;  // it scrolls sideways, so the keyboard must reach it
+    wrap.append(el("div", { class: "code-top" }, el("span", {}, pre.dataset.name), button), pre);
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(pre.textContent);
-        button.textContent = "Copied";
+        label.textContent = "Copied";
       } catch {
         getSelection().selectAllChildren(pre);
-        button.textContent = "Selected";
+        label.textContent = "Selected";
       }
-      setTimeout(() => { button.textContent = "Copy"; }, 2000);
+      setTimeout(() => { label.textContent = "Copy"; }, 2000);
     });
   }
 }
