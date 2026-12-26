@@ -30,24 +30,36 @@
 </div></header>
 
 <main id="main">
-<section id="how">
-  <h1>How it works</h1>
-  <ol class="steps">
-    <li><h3>A pull request opens</h3><p>GitHub sends MergeGuard a signed message. It reads the changed files through GitHub's API and never runs the pull request's code.</p></li>
-    <li><h3>It picks test files</h3><p>It takes the tests that were changed, the tests that import a changed file, and the tests that read files from disk.</p></li>
-    <li><h3>CI runs the answer</h3><p>The pick appears on the pull request with its reason. A small step in your workflow checks it and runs those tests.</p></li>
-  </ol>
-  <div class="unsure">
-    <h3>When it runs everything</h3>
+<section class="band head">
+  <div class="wrap">
+    <p class="eyebrow">From pull request to test run</p>
+    <h1>How it works</h1>
+    <ol class="steps">
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg><h2>A pull request opens</h2><p>GitHub sends MergeGuard a signed message. It reads the changed files through GitHub's API and never runs the pull request's code.</p></li>
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg><h2>It picks test files</h2><p>It takes the tests that were changed, the tests that import a changed file, and the tests that read files from disk.</p></li>
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><h2>CI runs the answer</h2><p>The pick appears on the pull request with its reason. A small step in your workflow checks it and runs those tests.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band tint">
+  <div class="wrap unsure">
+    <div>
+      <p class="eyebrow">The safety rule</p>
+      <h2>When it runs everything</h2>
+    </div>
     <ul>
-      <li>a config file or unknown file type changed</li>
-      <li>a source file was deleted or renamed</li>
-      <li>at least 15% of the test files import a changed file</li>
-      <li>nothing was picked, or a file could not be read</li>
-      <li>MergeGuard is down, or takes over 3 minutes</li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/></svg>a config file or unknown file type changed</li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>a source file was deleted or renamed</li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>at least 15% of the test files import a changed file</li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>nothing was picked, or a file could not be read</li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>MergeGuard is down, or takes over 3 minutes</li>
     </ul>
   </div>
-  <figure class="demo">
+</section>
+
+<section class="band">
+  <figure class="wrap demo">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="img/1-check-run-selects-one-file.jpg">
       <img src="img/demo.gif" width="960" height="760" loading="lazy" alt="Recording of the live demo: one pull request runs 1 of 8 test files, others run the full suite with a reason, and CI falls back to the full suite when the server is off.">
@@ -55,7 +67,8 @@
     <figcaption>The live demo, on five real pull requests. <a href="https://github.com/sahilsamant01/mergeguard-demo/pulls">See them on GitHub</a>.</figcaption>
   </figure>
 </section>
-<p class="next"><a href="explore.html">Next: explore real pull requests</a></p>
+
+<p class="next wrap"><a href="explore.html">Next: explore real pull requests<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a></p>
 </main>
 
 <footer><div class="wrap">
