@@ -2317,3 +2317,23 @@ main README links the page and shows PR 1's check run.
 - **Added:** a held-out baseline table in the README; fork PRs (A19,
   designed for, not tested live) and a PR editing its own CI (A20, not
   preventable by MergeGuard) in THREAT.md and the README's limitations.
+
+## D-021 (ACCEPTED 2026-12-26; built): Save each parsed file in its own short write
+
+- **Problem:** the analysis held SQLite's write lock while it downloaded
+  files, so a webhook arriving during a slow first scan got a 500 and was
+  lost ([bug 003](bugs/003-webhook-lost-during-first-scan.md)). Safe, since
+  CI falls back to the full suite, but wrong.
+- **Decision:** no transaction around the scan; every cache row is written
+  on its own. Rows are independent and keyed by content hash, so a partial
+  scan is a valid cache.
+- **Rejected:**
+  - a longer busy timeout: it only hides the lock, and GitHub gives up
+    after 10 s;
+  - WAL mode: it still allows only one writer;
+  - collecting rows and writing them at the end: a crash would lose the
+    whole scan.
+- **Unchanged:** the selector and every measured result.
+- **Tests:** 2 new, 698 in all.
+- **Also:** ARCHITECTURE, FLOW, FAILURE, ROLLBACK and TESTING are written;
+  they had been empty since the scaffold, which the 7e audit missed.

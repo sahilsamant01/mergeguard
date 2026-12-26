@@ -155,11 +155,10 @@ def analyze(github: Reader, conn: sqlite3.Connection, repo: str, pr_number: int,
             max_new_blobs: int = MAX_NEW_BLOBS, now: str | None = None) -> Decision:
     now = now or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        conn.execute("BEGIN")
-        try:
-            ctx, fetched = _read(github, conn, repo, pr_number, head_sha, max_new_blobs, now)
-        finally:
-            conn.execute("COMMIT")  # keep what was parsed, even when the analysis stops early
+        # No transaction around this: `conn` is in autocommit mode, so each parsed file is saved by its own
+        # short write. The store is never locked during a download (the webhook receiver writes to it too,
+        # D-021), and what was parsed is kept even when the analysis stops early.
+        ctx, fetched = _read(github, conn, repo, pr_number, head_sha, max_new_blobs, now)
     except _Stale:
         return Decision(head_sha, "stale", (), "the pull request has a newer head")
     except _Full as e:

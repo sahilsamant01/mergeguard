@@ -1,8 +1,7 @@
 # Threat model
 
-Status: DRAFT for pilot step 4 (replay workflow), awaiting approval.
-The GitHub App threat model will be added when we build the App (build
-order step 6).
+Status: current. Section 1 covers the replay workflow, section 2 the
+GitHub App.
 
 ## 1. Replay workflow (pilot steps 4 to 6)
 

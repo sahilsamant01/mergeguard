@@ -271,3 +271,36 @@ def test_a_blob_that_is_not_base64_runs_everything(conn):
     real = gh.get
     gh.get = lambda p: real(p) | {"encoding": "utf-8"} if "/git/blobs/" in p else real(p)  # valid content, odd label
     assert run(conn, gh).reason == "could not read the pull request from GitHub"
+
+
+# --- the store stays free while files download (D-021) ------------------------------------------------
+
+
+def test_the_store_is_never_locked_during_a_github_call(conn, tmp_path):
+    """Another connection (the webhook receiver) can write at every point of a first scan."""
+    other = store.open_store(tmp_path / "app.sqlite")
+    other.execute("PRAGMA busy_timeout = 0")  # a held lock fails at once instead of waiting
+
+    class Probing(FakeGitHub):
+        def get(self, path):
+            other.execute("BEGIN IMMEDIATE")
+            other.execute("ROLLBACK")
+            return super().get(path)
+
+    gh = Probing()
+    try:
+        assert run(conn, gh).mode == "select"
+        assert len(gh.blob_calls()) == UNIQUE_BLOBS > 1
+    finally:
+        other.close()
+
+
+def test_files_parsed_before_an_error_stay_cached(conn):
+    class FailsOnThird(FakeGitHub):
+        def get(self, path):
+            if "/git/blobs/" in path and len(self.blob_calls()) == 2:
+                raise AppAPIError(502, "boom")
+            return super().get(path)
+
+    assert run(conn, FailsOnThird()).mode == "full"
+    assert run(conn, FakeGitHub()).blobs_fetched == UNIQUE_BLOBS - 2
