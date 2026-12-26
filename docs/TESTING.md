@@ -5,7 +5,7 @@ uv sync
 uv run pytest -n auto
 ```
 
-`-n auto` spreads the tests over the CPU cores; leave it out to run them one at a time. There are 727 tests. They
+`-n auto` spreads the tests over the CPU cores; leave it out to run them one at a time. There are 737 tests. They
 need no GitHub account, no secrets and no research database: GitHub is replaced by fakes, and databases are made
 in temporary folders.
 

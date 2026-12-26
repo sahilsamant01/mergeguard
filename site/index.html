@@ -14,12 +14,13 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="#main">MergeGuard</a>
-  <nav aria-label="Sections">
-    <a href="#how">How it works</a>
-    <a href="#explore">Explore PRs</a>
-    <a href="#results">Results</a>
-    <a href="#use">Use it</a>
+  <a class="brand" href="index.html">MergeGuard</a>
+  <nav aria-label="Pages">
+    <a href="index.html" aria-current="page">Home</a>
+    <a href="how.html">How it works</a>
+    <a href="explore.html">Explore PRs</a>
+    <a href="results.html">Results</a>
+    <a href="use.html">Use it</a>
     <a href="https://github.com/sahilsamant01/mergeguard">GitHub</a>
   </nav>
 </header>
@@ -40,120 +41,18 @@
     <p class="limit">Measured once, on 139 sympy pull request commits it was never tuned on. Four failures is a small sample: it shows recall above about 47%, not 99%.</p>
   </div>
   <figure class="hero-grid">
-    <div id="hero-cells" class="cells" role="img" aria-label="612 squares, one for each sympy test file. 5 are filled in: the ones MergeGuard picked."></div>
+    <div id="hero-cells" class="cells" data-total="612" data-picked="5" role="img" aria-label="612 squares, one for each sympy test file. 5 are filled in: the ones MergeGuard picked."></div>
     <figcaption>One real pull request, <a href="https://github.com/sympy/sympy/pull/29323">sympy #29323</a>. Each square is a test file. Replayed from history, MergeGuard picks the 5 blue ones: 14 seconds of tests instead of 33 minutes, and they catch the failure. This one is from the set it was tuned on.</figcaption>
   </figure>
 </section>
 
-<section id="how">
-  <h2>How it works</h2>
-  <ol class="steps">
-    <li><h3>A pull request opens</h3><p>GitHub sends MergeGuard a signed message. It reads the changed files through GitHub's API and never runs the pull request's code.</p></li>
-    <li><h3>It picks test files</h3><p>It takes the tests that were changed, the tests that import a changed file, and the tests that read files from disk.</p></li>
-    <li><h3>CI runs the answer</h3><p>The pick appears on the pull request with its reason. A small step in your workflow checks it and runs those tests.</p></li>
-  </ol>
-  <div class="unsure">
-    <h3>When it runs everything</h3>
-    <ul>
-      <li>a config file or unknown file type changed</li>
-      <li>a source file was deleted or renamed</li>
-      <li>at least 15% of the test files import a changed file</li>
-      <li>nothing was picked, or a file could not be read</li>
-      <li>MergeGuard is down, or takes over 3 minutes</li>
-    </ul>
-  </div>
-  <figure class="demo">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="img/1-check-run-selects-one-file.jpg">
-      <img src="img/demo.gif" width="960" height="760" loading="lazy" alt="Recording of the live demo: one pull request runs 1 of 8 test files, others run the full suite with a reason, and CI falls back to the full suite when the server is off.">
-    </picture>
-    <figcaption>The live demo, on five real pull requests. <a href="https://github.com/sahilsamant01/mergeguard-demo/pulls">See them on GitHub</a>.</figcaption>
-  </figure>
-</section>
-
-<section id="explore">
-  <h2>Explore real pull requests</h2>
-  <p class="intro">Pick a pull request to see what changed, which tests MergeGuard would have run, and why. These are <strong>development</strong> pull requests: the rules were tuned on this set, so treat them as examples. The <a href="#results">results</a> below come from a separate set.</p>
-  <div class="controls">
-    <div class="switch" role="group" aria-label="Project">
-      <button type="button" data-repo="sympy" aria-pressed="true">sympy</button>
-      <button type="button" data-repo="rich" aria-pressed="false">rich</button>
-    </div>
-    <label>Show
-      <select id="filter">
-        <option value="failing">commits with a failure</option>
-        <option value="select">commits where it picked tests</option>
-        <option value="full">commits where it ran everything</option>
-        <option value="all">all commits</option>
-      </select>
-    </label>
-    <label class="grow">Find
-      <input id="search" type="search" placeholder="PR number or file name" autocomplete="off" spellcheck="false">
-    </label>
-  </div>
-  <div class="explorer">
-    <div class="listing">
-      <p id="count" role="status"></p>
-      <ul id="list"></ul>
-    </div>
-    <article id="detail" aria-live="polite"><p>Loading pull requests…</p></article>
-  </div>
-  <noscript><p>The explorer needs JavaScript. The same results are in <a href="https://github.com/sahilsamant01/mergeguard/tree/main/docs/reports">the reports on GitHub</a>.</p></noscript>
-</section>
-
-<section id="results">
-  <h2>Results on pull requests held back for the final test</h2>
-  <p class="intro">The newest 30% of each project's pull requests were set aside before MergeGuard was built, and scored once at the end.</p>
-  <div class="tables" id="tables"></div>
-  <div class="reading">
-    <div><h3>What this shows</h3>
-      <p>On sympy, MergeGuard skipped two thirds of the test time and still caught every failure. Picking tests at random for the same saving catches about 1 of the 4. The rule that matches file names catches half.</p></div>
-    <div><h3>Where it does not win</h3>
-      <p>On rich, the simpler file-name rule catches everything and saves more. On sympy, following imports alone did just as well, so MergeGuard's extra rules are insurance that has not paid off yet.</p></div>
-    <div><h3>What it does not prove</h3>
-      <p>Each project had only 4 failing commits. Showing 99% recall would take about 300. Test time is also not CI time: for sympy, 66.9% of test time is roughly 40% of the whole job.</p></div>
-  </div>
-</section>
-
-<section id="use">
-  <h2>Use it on your repo</h2>
-  <p class="intro">For Python projects that use pytest. There is no one-click install: you register your own free GitHub App and run the server yourself. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/SETUP_APP.md">The full guide</a> covers every step.</p>
-  <ol class="setup">
-    <li><h3>Get the code</h3>
-      <p>You need Python 3.12 or newer and <a href="https://docs.astral.sh/uv/">uv</a>.</p>
-      <pre><code>git clone https://github.com/sahilsamant01/mergeguard.git
-cd mergeguard
-uv sync</code></pre></li>
-    <li><h3>Register a GitHub App</h3>
-      <p><a href="https://github.com/settings/apps/new">Create one on GitHub</a>, subscribe it to pull request events, and give it four permissions: checks (write), contents (read), pull requests (read) and metadata (read). Then install it on your repo.</p></li>
-    <li><h3>Add your settings</h3>
-      <p>Put these in a file called <code>.env</code>. Keep the key file outside the project folder.</p>
-      <pre><code>GITHUB_WEBHOOK_SECRET=your-webhook-secret
-GITHUB_APP_ID=your-app-id
-GITHUB_APP_PRIVATE_KEY_PATH=/path/outside/the/project/key.pem</code></pre></li>
-    <li><h3>Start the server</h3>
-      <p>GitHub must be able to reach it. For a trial on your own computer, the guide uses a free relay.</p>
-      <pre><code>set -a; source .env; set +a
-uv run uvicorn --factory mergeguard.app.webhook:app_from_env --host 127.0.0.1 --port 8000</code></pre></li>
-    <li><h3>Add the CI step</h3>
-      <p>Copy <a href="https://github.com/sahilsamant01/mergeguard/blob/main/ci/mergeguard_ci.py">mergeguard_ci.py</a> into your repo's <code>ci</code> folder, and start from the <a href="https://github.com/sahilsamant01/mergeguard/blob/main/ci/example-workflow.yml">example workflow</a>.</p>
-      <pre><code>- run: python ci/mergeguard_ci.py -q
-  env:
-    GITHUB_TOKEN: ${{ github.token }}
-    HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-    MERGEGUARD_APP_ID: "your-app-id"</code></pre></li>
-    <li><h3>Open a pull request</h3>
-      <p>A MergeGuard check appears with its pick and the reason. If the server is off, CI waits 3 minutes and runs everything.</p></li>
-  </ol>
-</section>
-
-<section id="limits">
-  <h2>Know before you rely on it</h2>
-  <ul class="limits">
-    <li><strong>It can miss a failure.</strong> If a test depends on your change without importing it, MergeGuard may not see the link. Keep running the full suite on your main branch.</li>
-    <li><strong>It was measured on two projects.</strong> How well it picks on yours is unknown.</li>
-    <li><strong>Pull requests from forks</strong> should work, but have not been tested live.</li>
-    <li><strong>A pull request can edit its own CI.</strong> Require review for changes to your workflow and the <code>ci</code> folder.</li>
+<section>
+  <h2>Look closer</h2>
+  <ul class="doors">
+    <li><h3><a href="how.html">How it works</a></h3><p>What happens when a pull request opens, and when it runs everything instead.</p></li>
+    <li><h3><a href="explore.html">Explore PRs</a></h3><p>500 real commits from sympy and rich: what changed, what was picked, what broke.</p></li>
+    <li><h3><a href="results.html">Results</a></h3><p>MergeGuard against simpler methods, including where it does not win.</p></li>
+    <li><h3><a href="use.html">Use it</a></h3><p>Six steps to run it on your own repo, and what to know first.</p></li>
   </ul>
 </section>
 </main>

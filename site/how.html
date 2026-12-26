@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>How it works | MergeGuard</title>
+<meta name="description" content="How MergeGuard picks the tests a pull request needs, and when it runs everything instead.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='7' height='7' fill='%231f63d6'/%3E%3Crect x='9' width='7' height='7' fill='%23b9c3cd'/%3E%3Crect y='9' width='7' height='7' fill='%23b9c3cd'/%3E%3Crect x='9' y='9' width='7' height='7' fill='%23b9c3cd'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="index.html">MergeGuard</a>
+  <nav aria-label="Pages">
+    <a href="index.html">Home</a>
+    <a href="how.html" aria-current="page">How it works</a>
+    <a href="explore.html">Explore PRs</a>
+    <a href="results.html">Results</a>
+    <a href="use.html">Use it</a>
+    <a href="https://github.com/sahilsamant01/mergeguard">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section id="how">
+  <h1>How it works</h1>
+  <ol class="steps">
+    <li><h3>A pull request opens</h3><p>GitHub sends MergeGuard a signed message. It reads the changed files through GitHub's API and never runs the pull request's code.</p></li>
+    <li><h3>It picks test files</h3><p>It takes the tests that were changed, the tests that import a changed file, and the tests that read files from disk.</p></li>
+    <li><h3>CI runs the answer</h3><p>The pick appears on the pull request with its reason. A small step in your workflow checks it and runs those tests.</p></li>
+  </ol>
+  <div class="unsure">
+    <h3>When it runs everything</h3>
+    <ul>
+      <li>a config file or unknown file type changed</li>
+      <li>a source file was deleted or renamed</li>
+      <li>at least 15% of the test files import a changed file</li>
+      <li>nothing was picked, or a file could not be read</li>
+      <li>MergeGuard is down, or takes over 3 minutes</li>
+    </ul>
+  </div>
+  <figure class="demo">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="img/1-check-run-selects-one-file.jpg">
+      <img src="img/demo.gif" width="960" height="760" loading="lazy" alt="Recording of the live demo: one pull request runs 1 of 8 test files, others run the full suite with a reason, and CI falls back to the full suite when the server is off.">
+    </picture>
+    <figcaption>The live demo, on five real pull requests. <a href="https://github.com/sahilsamant01/mergeguard-demo/pulls">See them on GitHub</a>.</figcaption>
+  </figure>
+</section>
+<p class="next"><a href="explore.html">Next: explore real pull requests</a></p>
+</main>
+
+<footer>
+  <p>Built by Sahil Samant. MIT licence. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/DECISIONS.md">Every decision</a> and <a href="https://github.com/sahilsamant01/mergeguard/tree/main/docs/reports">every report</a> is on GitHub.</p>
+</footer>
+</body>
+</html>

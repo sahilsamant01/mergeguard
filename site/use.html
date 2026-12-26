@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Use it on your repo | MergeGuard</title>
+<meta name="description" content="Six steps to run MergeGuard on your own Python repo, and what to know before you rely on it.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='7' height='7' fill='%231f63d6'/%3E%3Crect x='9' width='7' height='7' fill='%23b9c3cd'/%3E%3Crect y='9' width='7' height='7' fill='%23b9c3cd'/%3E%3Crect x='9' y='9' width='7' height='7' fill='%23b9c3cd'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="index.html">MergeGuard</a>
+  <nav aria-label="Pages">
+    <a href="index.html">Home</a>
+    <a href="how.html">How it works</a>
+    <a href="explore.html">Explore PRs</a>
+    <a href="results.html">Results</a>
+    <a href="use.html" aria-current="page">Use it</a>
+    <a href="https://github.com/sahilsamant01/mergeguard">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section id="use">
+  <h1>Use it on your repo</h1>
+  <p class="intro">For Python projects that use pytest. There is no one-click install: you register your own free GitHub App and run the server yourself. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/SETUP_APP.md">The full guide</a> covers every step.</p>
+  <ol class="setup">
+    <li><h3>Get the code</h3>
+      <p>You need Python 3.12 or newer and <a href="https://docs.astral.sh/uv/">uv</a>.</p>
+      <pre><code>git clone https://github.com/sahilsamant01/mergeguard.git
+cd mergeguard
+uv sync</code></pre></li>
+    <li><h3>Register a GitHub App</h3>
+      <p><a href="https://github.com/settings/apps/new">Create one on GitHub</a>, subscribe it to pull request events, and give it four permissions: checks (write), contents (read), pull requests (read) and metadata (read). Then install it on your repo.</p></li>
+    <li><h3>Add your settings</h3>
+      <p>Put these in a file called <code>.env</code>. Keep the key file outside the project folder.</p>
+      <pre><code>GITHUB_WEBHOOK_SECRET=your-webhook-secret
+GITHUB_APP_ID=your-app-id
+GITHUB_APP_PRIVATE_KEY_PATH=/path/outside/the/project/key.pem</code></pre></li>
+    <li><h3>Start the server</h3>
+      <p>GitHub must be able to reach it. For a trial on your own computer, the guide uses a free relay.</p>
+      <pre><code>set -a; source .env; set +a
+uv run uvicorn --factory mergeguard.app.webhook:app_from_env --host 127.0.0.1 --port 8000</code></pre></li>
+    <li><h3>Add the CI step</h3>
+      <p>Copy <a href="https://github.com/sahilsamant01/mergeguard/blob/main/ci/mergeguard_ci.py">mergeguard_ci.py</a> into your repo's <code>ci</code> folder, and start from the <a href="https://github.com/sahilsamant01/mergeguard/blob/main/ci/example-workflow.yml">example workflow</a>.</p>
+      <pre><code>- run: python ci/mergeguard_ci.py -q
+  env:
+    GITHUB_TOKEN: ${{ github.token }}
+    HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    MERGEGUARD_APP_ID: "your-app-id"</code></pre></li>
+    <li><h3>Open a pull request</h3>
+      <p>A MergeGuard check appears with its pick and the reason. If the server is off, CI waits 3 minutes and runs everything.</p></li>
+  </ol>
+</section>
+
+<section id="limits">
+  <h2>Know before you rely on it</h2>
+  <ul class="limits">
+    <li><strong>It can miss a failure.</strong> If a test depends on your change without importing it, MergeGuard may not see the link. Keep running the full suite on your main branch.</li>
+    <li><strong>It was measured on two projects.</strong> How well it picks on yours is unknown.</li>
+    <li><strong>Pull requests from forks</strong> should work, but have not been tested live.</li>
+    <li><strong>A pull request can edit its own CI.</strong> Require review for changes to your workflow and the <code>ci</code> folder.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <p>Built by Sahil Samant. MIT licence. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/DECISIONS.md">Every decision</a> and <a href="https://github.com/sahilsamant01/mergeguard/tree/main/docs/reports">every report</a> is on GitHub.</p>
+</footer>
+</body>
+</html>

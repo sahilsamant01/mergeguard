@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Results | MergeGuard</title>
+<meta name="description" content="MergeGuard against simpler ways of picking tests, on pull requests held back for the final test.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='7' height='7' fill='%231f63d6'/%3E%3Crect x='9' width='7' height='7' fill='%23b9c3cd'/%3E%3Crect y='9' width='7' height='7' fill='%23b9c3cd'/%3E%3Crect x='9' y='9' width='7' height='7' fill='%23b9c3cd'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="index.html">MergeGuard</a>
+  <nav aria-label="Pages">
+    <a href="index.html">Home</a>
+    <a href="how.html">How it works</a>
+    <a href="explore.html">Explore PRs</a>
+    <a href="results.html" aria-current="page">Results</a>
+    <a href="use.html">Use it</a>
+    <a href="https://github.com/sahilsamant01/mergeguard">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section id="results">
+  <h1>Results on pull requests held back for the final test</h1>
+  <p class="intro">The newest 30% of each project's pull requests were set aside before MergeGuard was built, and scored once at the end.</p>
+  <div class="tables" id="tables"></div>
+  <div class="reading">
+    <div><h3>What this shows</h3>
+      <p>On sympy, MergeGuard skipped two thirds of the test time and still caught every failure. Picking tests at random for the same saving catches about 1 of the 4. The rule that matches file names catches half.</p></div>
+    <div><h3>Where it does not win</h3>
+      <p>On rich, the simpler file-name rule catches everything and saves more. On sympy, following imports alone did just as well, so MergeGuard's extra rules are insurance that has not paid off yet.</p></div>
+    <div><h3>What it does not prove</h3>
+      <p>Each project had only 4 failing commits. Showing 99% recall would take about 300. Test time is also not CI time: for sympy, 66.9% of test time is roughly 40% of the whole job.</p></div>
+  </div>
+</section>
+<p class="next"><a href="use.html">Next: use it on your repo</a></p>
+</main>
+
+<footer>
+  <p>Built by Sahil Samant. MIT licence. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/DECISIONS.md">Every decision</a> and <a href="https://github.com/sahilsamant01/mergeguard/tree/main/docs/reports">every report</a> is on GitHub.</p>
+</footer>
+</body>
+</html>

@@ -30,9 +30,12 @@ code { font-family: var(--mono); font-size: .9em; }
 .brand { font-weight: 750; color: var(--ink); text-decoration: none; }
 .top nav { display: flex; gap: 1.4rem; overflow-x: auto; }
 .top nav a { color: var(--soft); text-decoration: none; white-space: nowrap; padding: .25rem 0; }
+.top nav a[aria-current="page"] { color: var(--ink); font-weight: 650; text-decoration: underline 2px var(--pick); text-underline-offset: .4em; }
 .top nav a:hover { color: var(--ink); text-decoration: underline; }
 
-main > section { max-width: 72rem; margin: 0 auto; padding: 4.5rem 1.25rem 0; }
+main > section, .next { max-width: 72rem; margin: 0 auto; padding: 4.5rem 1.25rem 0; }
+.next { padding-top: 3rem; font-weight: 600; }
+main > section:not(.hero) > h1 { font-size: clamp(1.8rem, 3.6vw, 2.5rem); }
 .intro { max-width: 44rem; margin-top: .8rem; color: var(--soft); }
 .intro strong { color: var(--ink); }
 
@@ -57,6 +60,10 @@ figcaption { margin-top: .9rem; color: var(--soft); font-size: .95rem; }
 .cells i.fail { background: var(--fail); }
 .hero-grid .cells { min-height: 15rem; }
 
+main { min-height: 60vh; }
+.doors { list-style: none; margin: 1.4rem 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 3rem; }
+.doors li { padding: 1.2rem 0; border-top: 1px solid var(--line); }
+.doors p { margin-top: .3rem; color: var(--soft); }
 .steps { list-style: none; counter-reset: s; margin: 1.8rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; }
 .steps li { counter-increment: s; border-top: 3px solid var(--pick); padding-top: 1rem; }
 .steps h3::before { content: counter(s) ". "; }
@@ -132,9 +139,9 @@ pre { margin: 0; padding: 1rem 5.5rem 1rem 1.1rem; overflow-x: auto; background:
 footer { max-width: 72rem; margin: 5rem auto 0; padding: 1.6rem 1.25rem 3rem; border-top: 1px solid var(--line); color: var(--soft); }
 
 @media (max-width: 54rem) {
-  .hero, .tables, .reading, .steps { grid-template-columns: minmax(0, 1fr); }
+  .hero, .tables, .reading, .steps, .doors { grid-template-columns: minmax(0, 1fr); }
   .hero { gap: 2.5rem; }
-  main > section { padding-top: 3.5rem; }
+  main > section { padding-top: 3rem; }
   .unsure ul { columns: 1; }
   .explorer { grid-template-columns: minmax(0, 1fr); }
   .listing { border-right: 0; border-bottom: 1px solid var(--line); }

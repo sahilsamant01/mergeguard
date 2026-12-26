@@ -177,20 +177,8 @@ async function load(name) {
   data[name] = await r.json();
 }
 
-async function start() {
-  addCopyButtons();
-  try {
-    await Promise.all(["sympy", "rich"].map(load));
-  } catch {
-    const text = "The data could not be loaded. Reload the page, or read the reports on GitHub.";
-    $("detail").replaceChildren(el("p", {}, text));
-    $("tables").replaceChildren(el("p", {}, text));
-    return;
-  }
-  const example = data[EXAMPLE.repo].commits.find((c) => c.failing && c.prs.includes(EXAMPLE.pr));
-  cells($("hero-cells"), example.test_files, picks(example), false);
-  $("tables").replaceChildren(renderTable("sympy"), renderTable("rich"));
-  state.commit = example;
+function startExplorer() {
+  state.commit = data[EXAMPLE.repo].commits.find((c) => c.failing && c.prs.includes(EXAMPLE.pr));
   $("filter").addEventListener("change", renderList);
   $("search").addEventListener("input", renderList);
   for (const b of document.querySelectorAll("[data-repo]")) {
@@ -202,6 +190,22 @@ async function start() {
     });
   }
   renderList();
+}
+
+// Every page loads this file; each part runs only where its elements exist.
+async function start() {
+  addCopyButtons();
+  const hero = $("hero-cells"), box = $("detail") || $("tables");
+  if (hero) cells(hero, Number(hero.dataset.total), Number(hero.dataset.picked), false);
+  if (!box) return;
+  try {
+    await Promise.all(["sympy", "rich"].map(load));
+  } catch {
+    box.replaceChildren(el("p", {}, "The data could not be loaded. Reload the page, or read the reports on GitHub."));
+    return;
+  }
+  if ($("tables")) $("tables").replaceChildren(renderTable("sympy"), renderTable("rich"));
+  if ($("detail")) startExplorer();
 }
 
 start();

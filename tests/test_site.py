@@ -9,7 +9,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
-HTML = (SITE / "index.html").read_text(encoding="utf-8")
+PAGES = {p.name: p.read_text(encoding="utf-8") for p in sorted(SITE.glob("*.html"))}
+HOME = PAGES["index.html"]
 JS = (SITE / "app.js").read_text(encoding="utf-8")
 CSS = (SITE / "style.css").read_text(encoding="utf-8")
 DATA = {n: json.loads((SITE / f"data/{n}.json").read_text(encoding="utf-8")) for n in ("sympy", "rich")}
@@ -29,16 +30,24 @@ class Page(HTMLParser):
         self.text.append(data)
 
 
-@pytest.fixture(scope="module")
-def page():
+def parse(html):
     p = Page()
-    p.feed(HTML)
+    p.feed(html)
     return p
 
 
-@pytest.fixture(scope="module")
-def text(page):
-    return re.sub(r"\s+", " ", " ".join(page.text))
+def words(name):
+    return re.sub(r"\s+", " ", " ".join(parse(PAGES[name]).text))
+
+
+@pytest.fixture(params=sorted(PAGES))
+def page(request):
+    return parse(PAGES[request.param])
+
+
+@pytest.fixture
+def text():
+    return words("index.html")
 
 
 def test_the_headline_numbers_are_the_stored_held_out_ones(text):
@@ -52,7 +61,8 @@ def test_the_headline_numbers_are_the_stored_held_out_ones(text):
 def test_the_hero_example_matches_its_record(text):
     c = next(c for c in DATA["sympy"]["commits"] if 29323 in c["prs"] and "failing" in c)
     picked = sum(map(len, c["picked"].values()))
-    assert c["caught"]["s1"] and f"{c['test_files']} squares" in HTML and f"{picked} are filled in" in HTML
+    assert c["caught"]["s1"] and f"{c['test_files']} squares" in HOME and f"{picked} are filled in" in HOME
+    assert f'data-total="{c["test_files"]}" data-picked="{picked}"' in HOME
     assert f"picks the {picked} blue ones: {c['seconds_run']:.0f} seconds of tests instead of {c['seconds'] / 60:.0f} minutes" in text
 
 
@@ -95,6 +105,21 @@ def test_untrusted_text_is_never_treated_as_html():
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b|new Function|DOMParser", JS)
 
 
+def test_every_page_has_the_same_tabs_and_marks_its_own():
+    navs = {}
+    for name, html in PAGES.items():
+        nav = re.search(r"<nav.*?</nav>", html, re.S).group(0)
+        assert re.findall(r'href="([^"]+)" aria-current="page"', nav) == [name]
+        navs[name] = nav.replace(' aria-current="page"', "")
+        assert html.count("<h1") == 1
+    assert len(set(navs.values())) == 1
+    assert set(PAGES) <= set(re.findall(r'href="([^"]+)"', navs["index.html"]))
+
+
+def test_the_commit_count_on_the_home_page(text):
+    assert f"{sum(len(d['commits']) for d in DATA.values())} real commits" in text
+
+
 def test_the_page_says_the_explorer_is_development_data(text):
     assert all(d["explorer_split"] == "dev" for d in DATA.values())
-    assert "the rules were tuned on this set" in text and "from the set it was tuned on" in text
+    assert "the rules were tuned on this set" in words("explore.html") and "from the set it was tuned on" in text

@@ -2378,3 +2378,7 @@ main README links the page and shows PR 1's check run.
 - **Published (2026-12-26, with the user's OK):**
   `.github/workflows/pages.yml` deploys `site/` from `main` only, with
   actions pinned to commit SHAs and no secrets.
+- **Split into pages (2026-12-26, asked for by the user):** Home, How it
+  works, Explore PRs, Results and Use it are now separate HTML files that
+  share one stylesheet and script. The header is repeated in each file
+  rather than built by a tool; a test checks that all five match. 737 tests.
