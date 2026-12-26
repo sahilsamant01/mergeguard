@@ -67,21 +67,33 @@
   </div>
 </section>
 
-<section>
-  <figure class="hero-grid">
-    <div id="hero-cells" class="cells" data-total="612" data-picked="5" role="img" aria-label="612 squares, one for each sympy test file. 5 are filled in: the ones MergeGuard picked."></div>
-    <figcaption>One real pull request, <a href="https://github.com/sympy/sympy/pull/29323">sympy #29323</a>. Each square is a test file. Replayed from history, MergeGuard picks the 5 teal ones: 14 seconds of tests instead of 33 minutes, and they catch the failure. This one is from the set it was tuned on.</figcaption>
+<section class="band tint">
+  <figure class="wrap replay">
+    <figcaption>
+      <p class="eyebrow">One pull request, 612 test files</p>
+      <h2>14 seconds of tests instead of 33 minutes</h2>
+      <p>One real pull request, <a href="https://github.com/sympy/sympy/pull/29323">sympy #29323</a>. Each square is a test file. Replayed from history, MergeGuard picks the 5 teal ones: 14 seconds of tests instead of 33 minutes, and they catch the failure. This one is from the set it was tuned on.</p>
+    </figcaption>
+    <div>
+      <div id="hero-cells" class="cells fixed" data-total="612" data-picked="5" role="img" aria-label="612 squares, one for each sympy test file. 5 are filled in: the ones MergeGuard picked."></div>
+      <p class="legend"><span class="ran">5 ran</span><span class="skipped">607 skipped</span></p>
+    </div>
   </figure>
 </section>
 
-<section>
-  <h2>Look closer</h2>
-  <ul class="doors">
-    <li><h3><a href="how.html">How it works</a></h3><p>What happens when a pull request opens, and when it runs everything instead.</p></li>
-    <li><h3><a href="explore.html">Explore PRs</a></h3><p>500 real commits from sympy and rich: what changed, what was picked, what broke.</p></li>
-    <li><h3><a href="results.html">Results</a></h3><p>MergeGuard against simpler methods, including where it does not win.</p></li>
-    <li><h3><a href="use.html">Use it</a></h3><p>Six steps to run it on your own repo, and what to know first.</p></li>
-  </ul>
+<section class="band">
+  <div class="wrap closer">
+    <div>
+      <p class="eyebrow">Around the site</p>
+      <h2>Look closer</h2>
+    </div>
+    <ul class="doors">
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg><h3><a href="how.html">How it works</a></h3><p>What happens when a pull request opens, and when it runs everything instead.</p></li>
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><h3><a href="explore.html">Explore PRs</a></h3><p>500 real commits from sympy and rich: what changed, what was picked, what broke.</p></li>
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="18.5" cy="5.5" r=".5" fill="currentColor"/><circle cx="11.5" cy="11.5" r=".5" fill="currentColor"/><circle cx="7.5" cy="16.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="14.5" r=".5" fill="currentColor"/><path d="M3 3v16a2 2 0 0 0 2 2h16"/></svg><h3><a href="results.html">Results</a></h3><p>MergeGuard against simpler methods, including where it does not win.</p></li>
+      <li class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></svg><h3><a href="use.html">Use it</a></h3><p>Six steps to run it on your own repo, and what to know first.</p></li>
+    </ul>
+  </div>
 </section>
 </main>
 
