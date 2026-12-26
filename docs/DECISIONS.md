@@ -2337,3 +2337,44 @@ main README links the page and shows PR 1's check run.
 - **Tests:** 2 new, 698 in all.
 - **Also:** ARCHITECTURE, FLOW, FAILURE, ROLLBACK and TESTING are written;
   they had been empty since the scaffold, which the 7e audit missed.
+
+## D-022 (ACCEPTED 2026-12-26; built): A public results site on GitHub Pages
+
+- **Why:** a link anyone can open in seconds; the App itself needs an
+  install and a running server.
+- **What:** one static page (HTML, CSS and JavaScript, no framework) in
+  `site/`: the headline with its limit, how it works, a PR explorer, the
+  results including where S1 loses, how to use it on your own repo, and a
+  download link. Hosting is free for a public repo.
+- **Steps:** (1) data export, (2) the page, (3) the user reviews it
+  locally, (4) publish after the user's OK. A page that analyses any PR
+  link in the browser may come later, as its own decision.
+
+**Step 1, the data export (`python -m mergeguard.site_export`):**
+- Opens the research database read-only and writes JSON to `site/data/`.
+- **Held-out appears as totals only,** copied from the stored D-016 run.
+  That run kept no per-PR selections. Showing them would mean loading
+  held-out again, which the code refuses, and that guard is kept.
+- **The PR explorer therefore shows dev PRs,** labelled as the set S1 was
+  tuned on. Dev may be recomputed freely; the export stops if its totals
+  differ from the stored dev totals.
+- **Exported per dev commit:** PR numbers, commit, changed files, what S1
+  picked and why, test time, PR-caused failures and whether they were
+  caught. No author names or emails, no source code, no logs.
+- **Paths and test names come from PR code,** so they are untrusted text:
+  the page must insert them as text, never as HTML.
+- **Rejected:** publishing the 1.6 GB database (far more than the page
+  needs); a server with an API (cost and upkeep).
+- **As built, step 1 (2026-12-26):** `site/data/sympy.json` (173 KB, 367
+  dev commits) and `rich.json` (46 KB, 133). Dev and held-out totals match
+  the published reports. No emails in either file. 21 new tests, 719 in
+  all; 16 mutants tried, all killed after 4 tests were added.
+- **As built, step 2 (2026-12-26):** `site/index.html`, `style.css` and
+  `app.js`: no framework, no outside requests, a strict content security
+  policy, light and dark modes. Data reaches the page as text only. 8
+  tests check that the page's numbers and claims match the data and that
+  its links exist; 727 tests in all. Checked locally at desktop and phone
+  sizes: every one of the 500 commits opens.
+- **Published (2026-12-26, with the user's OK):**
+  `.github/workflows/pages.yml` deploys `site/` from `main` only, with
+  actions pinned to commit SHAs and no secrets.

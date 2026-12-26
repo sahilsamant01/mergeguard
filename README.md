@@ -2,6 +2,8 @@
 
 Predicts pull request risk and selects which tests to run.
 
+**[Website: explore the real pull requests and results](https://sahilsamant01.github.io/mergeguard/)**
+
 MergeGuard is a GitHub App. When a pull request opens, it reads the changed files over the GitHub API,
 works out which test files can be affected, and posts a check run saying "run these" or "run
 everything, because …". A small CI step then runs exactly that. When MergeGuard is unsure, slow or
@@ -164,7 +166,7 @@ The dev set had 367 sympy and 133 rich PR commits; held-out had 139 and 43.
 
 ## Run it
 
-- **Tests:** `uv sync`, then `uv run pytest` (698 tests).
+- **Tests:** `uv sync`, then `uv run pytest` (727 tests).
 - **The GitHub App:** follow [docs/SETUP_APP.md](docs/SETUP_APP.md): register an App with the four
   permissions above, keep the key outside the repo, write `.env`, start a relay and the server, and add
   [ci/example-workflow.yml](ci/example-workflow.yml) to the target repo.
@@ -180,5 +182,6 @@ The dev set had 367 sympy and 133 rich PR commits; held-out had 139 and 43.
 | `mergeguard/app/` | the GitHub App: receiver, queue, worker, analysis, publisher |
 | `ci/` | the CI step and an example workflow |
 | `replay/` | the replay harness that ran the suites in GitHub Actions |
+| `site/` | the website, and the data it shows |
 | `docs/DECISIONS.md` | every decision, the options rejected, and the results |
 | `docs/reports/` | the dev, held-out and risk reports, and the curves |
