@@ -166,7 +166,7 @@ The dev set had 367 sympy and 133 rich PR commits; held-out had 139 and 43.
 
 ## Run it
 
-- **Tests:** `uv sync`, then `uv run pytest` (737 tests).
+- **Tests:** `uv sync`, then `uv run pytest` (744 tests).
 - **The GitHub App:** follow [docs/SETUP_APP.md](docs/SETUP_APP.md): register an App with the four
   permissions above, keep the key outside the repo, write `.env`, start a relay and the server, and add
   [ci/example-workflow.yml](ci/example-workflow.yml) to the target repo.

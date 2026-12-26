@@ -242,12 +242,26 @@ function startExplorer() {
   renderList();
 }
 
+// Sections below the fold rise into place once. Without JavaScript, or with reduced motion, they are simply there.
+function reveal() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { e.target.classList.remove("wait"); seen.unobserve(e.target); }
+  }, { rootMargin: "0px 0px -8% 0px" });
+  for (const node of document.querySelectorAll(".band:not(.head) > .wrap, .next")) {
+    if (node.getBoundingClientRect().top < innerHeight) continue;
+    node.classList.add("rise", "wait");
+    seen.observe(node);
+  }
+}
+
 // Every page loads this file; each part runs only where its elements exist.
 async function start() {
   const header = document.querySelector(".top"), stuck = () => header.classList.toggle("scrolled", scrollY > 8);
   addEventListener("scroll", stuck, { passive: true });
   stuck();
   addCopyButtons();
+  reveal();
   const hero = $("hero-cells"), box = $("detail") || $("tables");
   if (hero) cells(hero, Number(hero.dataset.total), Number(hero.dataset.picked), false);
   if (!box) return;

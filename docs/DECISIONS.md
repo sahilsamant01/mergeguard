@@ -2382,3 +2382,27 @@ main README links the page and shows PR 1's check run.
   works, Explore PRs, Results and Use it are now separate HTML files that
   share one stylesheet and script. The header is repeated in each file
   rather than built by a tool; a test checks that all five match. 737 tests.
+
+## D-023 (ACCEPTED 2026-12-26; built): redesign the website
+
+- **Why:** the site worked but looked basic. The user supplied the colours
+  and the design brief, and approved an audit of the 10 biggest problems.
+- **Kept:** plain HTML, CSS and JavaScript, no build step, no requests to
+  other sites, and all the text except "blue", which became "teal".
+- **Fonts and icons are stored in `site/`** (Inter, JetBrains Mono,
+  Lucide; licences in `site/LICENSES.txt`). Rejected: Google Fonts, which
+  would send each visitor's address to another company.
+- **The home page example is a MergeGuard check, not a PR comment,**
+  because a check is what the App posts. It is labelled "Example", was
+  built from the replay of sympy #29323, and a test compares it with the
+  stored record.
+- **One chart** shows time saved against failures caught for each method,
+  with the same scales for both projects. The tables hold every value.
+- **Light only.** Dark mode was dropped because the approved palette is
+  light.
+- **Contrast:** a test checks WCAG AA (4.5) for the text colours. Amber and
+  green text are not used on the soft teal: they reach only 4.46 and 4.45.
+- **Checked locally:** Lighthouse 13.9.1 gave 100 for performance,
+  accessibility, best practices and SEO on all five pages, phone and
+  desktop. No sideways scrolling from 320 to 1920 px. All 500 commits open.
+  744 tests in all.

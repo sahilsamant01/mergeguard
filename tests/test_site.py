@@ -156,3 +156,11 @@ def test_text_colours_meet_wcag_aa_on_their_backgrounds():
         lo, hi = sorted(map(light, pair))
         assert (hi + 0.05) / (lo + 0.05) >= 4.5, pair
     assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", CSS)) == set(tokens.values())     # no stray colours
+
+
+def test_link_previews_point_at_real_files(page):
+    base = "https://sahilsamant01.github.io/mergeguard/"
+    og = {a["property"]: a["content"] for t, a in page.tags if t == "meta" and "property" in a}
+    assert og["og:title"] and og["og:description"]
+    assert (SITE / og["og:image"].removeprefix(base)).is_file()
+    assert (SITE / (og["og:url"].removeprefix(base) or "index.html")).is_file()

@@ -123,6 +123,9 @@ main > .band.tint:last-child { border-bottom: 0; }
 .closer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); gap: 2.5rem 4rem; }
 .doors { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 
+.rise { transition: opacity 180ms ease-out, transform 180ms ease-out; }
+.rise.wait { opacity: 0; transform: translateY(12px); }
+
 /* Home: hero */
 main > section.hero { width: auto; max-width: none; margin: -4.5rem 0 0; padding: 11rem 0 0; background:
   radial-gradient(38rem 30rem at 78% 40%, color-mix(in srgb, var(--primary-soft) 55%, transparent), transparent 72%),
