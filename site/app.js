@@ -118,7 +118,7 @@ function renderDetail() {
       ? `MergeGuard ran everything, because ${REASONS[c.reason] || c.reason}.`
       : `MergeGuard picked ${plural(picks(c), "test file")} of ${c.test_files}: ${duration(c.seconds_run)} of tests instead of ${duration(c.seconds)}.`),
     grid,
-    el("p", { class: "key" }, "Each square is a test file. Blue ones ran."),
+    el("p", { class: "key" }, "Each square is a test file. Teal ones ran."),
   ];
 
   if (c.failing) {
@@ -194,6 +194,9 @@ function startExplorer() {
 
 // Every page loads this file; each part runs only where its elements exist.
 async function start() {
+  const header = document.querySelector(".top"), stuck = () => header.classList.toggle("scrolled", scrollY > 8);
+  addEventListener("scroll", stuck, { passive: true });
+  stuck();
   addCopyButtons();
   const hero = $("hero-cells"), box = $("detail") || $("tables");
   if (hero) cells(hero, Number(hero.dataset.total), Number(hero.dataset.picked), false);

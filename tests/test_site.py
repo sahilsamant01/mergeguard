@@ -63,7 +63,7 @@ def test_the_hero_example_matches_its_record(text):
     picked = sum(map(len, c["picked"].values()))
     assert c["caught"]["s1"] and f"{c['test_files']} squares" in HOME and f"{picked} are filled in" in HOME
     assert f'data-total="{c["test_files"]}" data-picked="{picked}"' in HOME
-    assert f"picks the {picked} blue ones: {c['seconds_run']:.0f} seconds of tests instead of {c['seconds'] / 60:.0f} minutes" in text
+    assert f"picks the {picked} teal ones: {c['seconds_run']:.0f} seconds of tests instead of {c['seconds'] / 60:.0f} minutes" in text
 
 
 def test_the_claims_about_the_baselines_hold():
@@ -96,7 +96,10 @@ def test_nothing_is_loaded_from_another_site(page):
     for tag, a in page.tags:
         if tag in ("script", "img", "source", "iframe") or (tag == "link" and a.get("rel") == "stylesheet"):
             assert not re.match(r"(https?:)?//", a.get("src") or a.get("srcset") or a.get("href")), a
-    assert "url(" not in CSS and "@import" not in CSS and "http" not in re.findall(r"fetch\((.*?)\)", JS)[0]
+    assert "@import" not in CSS and "http" not in CSS
+    for url in re.findall(r"url\(\"?([^\")]+)", CSS):
+        assert (SITE / url).is_file(), url
+    assert "http" not in re.findall(r"fetch\((.*?)\)", JS)[0]
     policy = next(a["content"] for t, a in page.tags if a.get("http-equiv") == "Content-Security-Policy")
     assert "default-src 'none'" in policy and "unsafe" not in policy
 
@@ -123,3 +126,21 @@ def test_the_commit_count_on_the_home_page(text):
 def test_the_page_says_the_explorer_is_development_data(text):
     assert all(d["explorer_split"] == "dev" for d in DATA.values())
     assert "the rules were tuned on this set" in words("explore.html") and "from the set it was tuned on" in text
+
+
+def test_text_colours_meet_wcag_aa_on_their_backgrounds():
+    tokens = dict(re.findall(r"--([\w-]+): (#[0-9A-F]{6});", CSS))
+
+    def light(name):
+        v = [int(tokens[name][i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in v)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    pages = ("background", "surface", "surface-tint")
+    pairs = [(t, b) for t in ("text", "muted", "primary", "primary-hover", "accent", "success", "danger") for b in pages]
+    pairs += [("text", "primary-soft"), ("primary-hover", "primary-soft"), ("accent", "accent-soft"),
+              ("surface", "primary"), ("surface", "primary-hover")]
+    for pair in pairs:
+        lo, hi = sorted(map(light, pair))
+        assert (hi + 0.05) / (lo + 0.05) >= 4.5, pair
+    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", CSS)) == set(tokens.values())     # no stray colours
