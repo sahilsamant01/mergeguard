@@ -17,7 +17,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap">
-  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0F766E"/><rect x="8" y="8" width="7" height="7" rx="2" fill="#fff"/><g fill="#fff" opacity=".4"><rect x="17" y="8" width="7" height="7" rx="2"/><rect x="8" y="17" width="7" height="7" rx="2"/><rect x="17" y="17" width="7" height="7" rx="2"/></g></svg>MergeGuard</a>
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><g id="mark"><rect width="32" height="32" rx="8" fill="#0F766E"/><rect x="8" y="8" width="7" height="7" rx="2" fill="#fff"/><g fill="#fff" opacity=".4"><rect x="17" y="8" width="7" height="7" rx="2"/><rect x="8" y="17" width="7" height="7" rx="2"/><rect x="17" y="17" width="7" height="7" rx="2"/></g></g></svg>MergeGuard</a>
   <button class="menu" type="button" popovertarget="pages" aria-label="Menu"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <nav id="pages" aria-label="Pages" popover>
     <a href="index.html">Home</a>
@@ -74,7 +74,7 @@ uv run uvicorn --factory mergeguard.app.webhook:app_from_env --host 127.0.0.1 --
 </main>
 
 <footer><div class="wrap">
-  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0F766E"/><rect x="8" y="8" width="7" height="7" rx="2" fill="#fff"/><g fill="#fff" opacity=".4"><rect x="17" y="8" width="7" height="7" rx="2"/><rect x="8" y="17" width="7" height="7" rx="2"/><rect x="17" y="17" width="7" height="7" rx="2"/></g></svg>MergeGuard</a>
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"/></svg>MergeGuard</a>
   <p>Built by Sahil Samant. MIT licence. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/DECISIONS.md">Every decision</a> and <a href="https://github.com/sahilsamant01/mergeguard/tree/main/docs/reports">every report</a> is on GitHub.</p>
 </div></footer>
 </body>

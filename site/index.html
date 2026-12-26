@@ -17,7 +17,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap">
-  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0F766E"/><rect x="8" y="8" width="7" height="7" rx="2" fill="#fff"/><g fill="#fff" opacity=".4"><rect x="17" y="8" width="7" height="7" rx="2"/><rect x="8" y="17" width="7" height="7" rx="2"/><rect x="17" y="17" width="7" height="7" rx="2"/></g></svg>MergeGuard</a>
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><g id="mark"><rect width="32" height="32" rx="8" fill="#0F766E"/><rect x="8" y="8" width="7" height="7" rx="2" fill="#fff"/><g fill="#fff" opacity=".4"><rect x="17" y="8" width="7" height="7" rx="2"/><rect x="8" y="17" width="7" height="7" rx="2"/><rect x="17" y="17" width="7" height="7" rx="2"/></g></g></svg>MergeGuard</a>
   <button class="menu" type="button" popovertarget="pages" aria-label="Menu"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <nav id="pages" aria-label="Pages" popover>
     <a href="index.html" aria-current="page">Home</a>
@@ -31,19 +31,43 @@
 
 <main id="main">
 <section class="hero">
-  <div class="pitch">
-    <h1>Run the tests a pull request needs. Run them all when unsure.</h1>
-    <p class="lead">MergeGuard is a GitHub App that reads what a pull request changed, picks the test files that could be affected, and tells CI to run those.</p>
-    <p class="actions">
-      <a class="button primary" href="https://github.com/sahilsamant01/mergeguard">View on GitHub</a>
-      <a class="button" href="https://github.com/sahilsamant01/mergeguard/archive/refs/heads/main.zip">Download ZIP</a>
-    </p>
-    <dl class="figures">
+  <div class="wrap split">
+    <div class="pitch">
+      <h1>Run the tests a pull request needs. Run them all when unsure.</h1>
+      <p class="lead">MergeGuard is a GitHub App that reads what a pull request changed, picks the test files that could be affected, and tells CI to run those.</p>
+      <p class="actions">
+        <a class="button primary" href="https://github.com/sahilsamant01/mergeguard">View on GitHub<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+        <a class="button" href="https://github.com/sahilsamant01/mergeguard/archive/refs/heads/main.zip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download ZIP</a>
+      </p>
+    </div>
+    <figure class="check">
+      <div class="check-card">
+        <p class="check-top"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"/></svg><span><b>MergeGuard</b> on sympy #29323</span><span class="tag">Example</span></p>
+        <h2>Run <b>5</b> of <b>612</b> test files</h2>
+        <p class="why"><b>Why:</b> selected</p>
+        <ul>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><code>sympy/core/tests/<wbr>test_args.py</code><span class="chip ran">ran</span></li>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><code>sympy/core/tests/<wbr>test_traversal.py</code><span class="chip ran">ran</span></li>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><code>sympy/external/tests/<wbr>test_autowrap.py</code><span class="chip ran">ran</span></li>
+        <li class="found"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><code>sympy/testing/tests/<wbr>test_code_quality.py</code><span class="chip ran">ran</span><span class="note">caught the failure</span></li>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><code>sympy/utilities/tests/<wbr>test_decorator.py</code><span class="chip ran">ran</span></li>
+          <li class="rest"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v16"/><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"/></svg><span>607 other test files</span><span class="chip skipped">skipped</span></li>
+        </ul>
+        <p class="check-end">MergeGuard never blocks a merge. When it is unsure, it runs the full suite.</p>
+      </div>
+      <figcaption>Built from the replay of a real pull request, in the format MergeGuard posts.</figcaption>
+    </figure>
+  </div>
+  <div class="wrap proof">
+    <dl>
       <div><dt>of sympy's test time saved</dt><dd id="hero-saved">66.9%</dd></div>
       <div><dt>failing commits caught</dt><dd id="hero-caught">4 of 4</dd></div>
     </dl>
-    <p class="limit">Measured once, on 139 sympy pull request commits it was never tuned on. Four failures is a small sample: it shows recall above about 47%, not 99%.</p>
+    <p>Measured once, on 139 sympy pull request commits it was never tuned on. Four failures is a small sample: it shows recall above about 47%, not 99%.</p>
   </div>
+</section>
+
+<section>
   <figure class="hero-grid">
     <div id="hero-cells" class="cells" data-total="612" data-picked="5" role="img" aria-label="612 squares, one for each sympy test file. 5 are filled in: the ones MergeGuard picked."></div>
     <figcaption>One real pull request, <a href="https://github.com/sympy/sympy/pull/29323">sympy #29323</a>. Each square is a test file. Replayed from history, MergeGuard picks the 5 teal ones: 14 seconds of tests instead of 33 minutes, and they catch the failure. This one is from the set it was tuned on.</figcaption>
@@ -62,7 +86,7 @@
 </main>
 
 <footer><div class="wrap">
-  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0F766E"/><rect x="8" y="8" width="7" height="7" rx="2" fill="#fff"/><g fill="#fff" opacity=".4"><rect x="17" y="8" width="7" height="7" rx="2"/><rect x="8" y="17" width="7" height="7" rx="2"/><rect x="17" y="17" width="7" height="7" rx="2"/></g></svg>MergeGuard</a>
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"/></svg>MergeGuard</a>
   <p>Built by Sahil Samant. MIT licence. <a href="https://github.com/sahilsamant01/mergeguard/blob/main/docs/DECISIONS.md">Every decision</a> and <a href="https://github.com/sahilsamant01/mergeguard/tree/main/docs/reports">every report</a> is on GitHub.</p>
 </div></footer>
 </body>

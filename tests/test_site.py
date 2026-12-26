@@ -66,6 +66,18 @@ def test_the_hero_example_matches_its_record(text):
     assert f"picks the {picked} teal ones: {c['seconds_run']:.0f} seconds of tests instead of {c['seconds'] / 60:.0f} minutes" in text
 
 
+def test_the_example_check_on_the_home_page_matches_its_record(text):
+    d = DATA["sympy"]
+    c = next(c for c in d["commits"] if 29323 in c["prs"] and "failing" in c)
+    ran = sorted(d["test_paths"][i] for ids in c["picked"].values() for i in ids)
+    card = HOME[HOME.index('class="check-card"'):HOME.index("</figure>")].replace("<wbr>", "")
+    assert re.findall(r"<code>(.*?)</code><span class=\"chip ran\">", card) == ran
+    assert f"Run <b>{len(ran)}</b> of <b>{c['test_files']}</b> test files" in card and ">Example<" in card
+    assert f"{c['test_files'] - len(ran)} other test files" in card
+    caught = re.search(r'class="found">.*?<code>(.*?)</code>.*?caught the failure', card).group(1)
+    assert [t.split("::")[0] for t in c["failing"]] == [caught]
+
+
 def test_the_claims_about_the_baselines_hold():
     s, r = (DATA[n]["results"]["heldout"] for n in ("sympy", "rich"))
     assert s["path2"]["caught"] == 2 and round(s["random30"]["caught"]) == 1        # half; about 1 of the 4
