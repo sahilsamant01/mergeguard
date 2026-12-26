@@ -30,12 +30,32 @@
 </div></header>
 
 <main id="main">
-<section id="results">
-  <h1>Results on pull requests held back for the final test</h1>
-  <p class="intro">The newest 30% of each project's pull requests were set aside before MergeGuard was built, and scored once at the end.</p>
-  <div class="tables" id="tables"></div>
-  <div class="reading">
-    <div><h3>What this shows</h3>
+<section class="band head">
+  <div class="wrap">
+    <p class="eyebrow">Held-out results</p>
+    <h1>Results on pull requests held back for the final test</h1>
+    <p class="intro">The newest 30% of each project's pull requests were set aside before MergeGuard was built, and scored once at the end.</p>
+    <figure class="chart">
+      <figcaption>
+        <h2>Test time saved against failures caught</h2>
+        <p>Across: test time saved. Up: failures caught, out of 4. Higher and further right is better.</p>
+      </figcaption>
+      <div id="chart"></div>
+    </figure>
+  </div>
+</section>
+
+<section class="band tint">
+  <div class="wrap">
+    <p class="eyebrow">Every method, both projects</p>
+    <h2>The numbers</h2>
+    <div class="tables" id="tables"></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap reading">
+    <div class="lead-point"><h2>What this shows</h2>
       <p>On sympy, MergeGuard skipped two thirds of the test time and still caught every failure. Picking tests at random for the same saving catches about 1 of the 4. The rule that matches file names catches half.</p></div>
     <div><h3>Where it does not win</h3>
       <p>On rich, the simpler file-name rule catches everything and saves more. On sympy, following imports alone did just as well, so MergeGuard's extra rules are insurance that has not paid off yet.</p></div>

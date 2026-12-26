@@ -142,17 +142,62 @@ function renderDetail() {
 
 function renderTable(name) {
   const d = data[name], rows = d.results.heldout, s1 = rows.s1;
-  const bar = (x) => { const i = el("i"); i.style.width = percent(x); return el("span", { class: "bar", "aria-hidden": "true" }, i); };
   return el("div", {},
     el("h3", {}, name),
+    el("p", { class: "figure" }, el("b", {}, percent(s1.saved)), `of ${name}'s test time saved`),
     el("table", {},
       el("caption", {}, `${s1.commits} commits, ${s1.failing} with a failure. MergeGuard ran everything on ${s1.fallbacks} of them.`),
       el("thead", {}, el("tr", {}, ...["How tests are picked", "Test time saved", "Failures caught"].map((t) => el("th", { scope: "col" }, t)))),
       el("tbody", {}, ...STRATEGIES[name].map(([key, label]) => el("tr", key === "s1" ? { class: "ours" } : {},
         el("th", { scope: "row" }, label),
-        el("td", {}, percent(rows[key].saved), bar(rows[key].saved)),
-        el("td", {}, `${count(rows[key].caught)} of ${rows[key].failing}`, bar(rows[key].caught / rows[key].failing)))))),
+        el("td", {}, percent(rows[key].saved)),
+        el("td", {}, `${count(rows[key].caught)} of ${rows[key].failing}`))))),
     ...(d.caveat ? [el("p", { class: "key" }, "These 4 failures were seen during an early pilot, before any rule existed. Nothing was tuned on them.")] : []));
+}
+
+function draw(tag, attrs, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...children);
+  return node;
+}
+
+// Where each label sits: a row number puts it on a stem above the point, a side puts it next to the point.
+const LABELS = {
+  sympy: { full: "below", random30: "left", path2: "left", s1: [0, "end"], d1: [1, "end"] },
+  rich: { full: "below", random70: "right", path1: [0, "start"], d1: [1, "start"], s1: [2, "start"] },
+};
+
+// One plot per project on the same scales. Every point is labelled, with its value where there is room; the tables list them all.
+function renderChart(box) {
+  const W = Math.max(280, box.clientWidth), narrow = W < 560, left = 28, right = 14, plot = 130, x = (v) => left + v * (W - left - right);
+  const svg = draw("svg", { role: "img", "aria-label": "Two scatter plots, sympy and rich: test time saved against failures caught out of 4, for each method. The tables below list every value." });
+  let top = 0;
+  for (const name of Object.keys(LABELS)) {
+    const rows = data[name].results.heldout, stems = Object.values(LABELS[name]).filter(Array.isArray).map(([r]) => r);
+    const head = 58 + 22 * Math.max(...stems), y = (v) => top + head + plot * (1 - v / 4);
+    svg.append(draw("text", { class: "panel", x: 0, y: top + 14 }, name));
+    for (const v of [0, 1, 2, 3, 4]) {
+      svg.append(draw("line", { class: v ? "grid" : "axis", x1: left, x2: W - right, y1: y(v), y2: y(v) }), draw("text", { class: "num", x: 0, y: y(v) + 4 }, String(v)));
+    }
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+      svg.append(draw("text", { class: "num", x: x(v), y: y(0) + 20, "text-anchor": v === 1 ? "end" : v ? "middle" : "start" }, `${100 * v}%`));
+    }
+    for (const [key, label] of STRATEGIES[name]) {
+      const px = x(rows[key].saved), py = y(rows[key].caught), at = LABELS[name][key], g = draw("g", key === "s1" ? { class: "ours" } : {});
+      let lx = px, ly = py + 4, anchor = "start";
+      if (Array.isArray(at)) {
+        ly = py - 22 - 22 * at[0]; anchor = at[1]; lx = px + (anchor === "end" ? -5 : 5);
+        g.append(draw("line", { class: "stem", x1: px, x2: px, y1: py, y2: ly - 10 }));
+      } else if (at === "below") { lx = px + 2; ly = py + 22; }
+      else { anchor = at === "left" ? "end" : "start"; lx = px + (at === "left" ? -12 : 12); }
+      g.append(draw("circle", { cx: px, cy: py, r: narrow ? 5 : 6 }), draw("text", { x: lx, y: ly, "text-anchor": anchor }, `${label} `, ...(narrow ? [] : [draw("tspan", { class: "num" }, percent(rows[key].saved))])));
+      svg.append(g);
+    }
+    top += head + plot + 64;
+  }
+  svg.setAttribute("viewBox", `0 0 ${W} ${top - 36}`);
+  box.replaceChildren(svg);
 }
 
 function addCopyButtons() {
@@ -209,7 +254,11 @@ async function start() {
     box.replaceChildren(el("p", {}, "The data could not be loaded. Reload the page, or read the reports on GitHub."));
     return;
   }
-  if ($("tables")) $("tables").replaceChildren(renderTable("sympy"), renderTable("rich"));
+  if ($("tables")) {
+    $("tables").replaceChildren(renderTable("sympy"), renderTable("rich"));
+    let width = 0;
+    new ResizeObserver(([e]) => { if (e.contentRect.width !== width) { width = e.contentRect.width; renderChart($("chart")); } }).observe($("chart"));
+  }
   if ($("detail")) startExplorer();
 }
 
